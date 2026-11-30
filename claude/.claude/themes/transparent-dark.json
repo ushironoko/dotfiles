@@ -1,0 +1,39 @@
+{
+  "name": "transparent-dark",
+  "base": "dark",
+  "overrides": {
+    "claude": "#0075c2",
+    "claudeShimmer": "#4098d1",
+    "briefLabelClaude": "#0075c2",
+    "suggestion": "#0075c2",
+    "permission": "#0075c2",
+    "permissionShimmer": "#4098d1",
+    "remember": "#0075c2",
+    "rate_limit_fill": "#0075c2",
+    "rate_limit_empty": "#505050",
+
+    "text": "#d4d4d4",
+    "inactive": "#808080",
+    "inactiveShimmer": "#a0a0a0",
+    "subtle": "#666666",
+
+    "success": "#01ac5e",
+    "error": "#e33830",
+    "warning": "#ffff00",
+    "warningShimmer": "#ffff50",
+
+    "promptBorder": "#808080",
+    "promptBorderShimmer": "#a0a0a0",
+    "bashBorder": "#00aeb9",
+
+    "userMessageBackground": "#303354",
+    "userMessageBackgroundHover": "#3c3f5e",
+
+    "diffAdded": "#004e53",
+    "diffAddedDimmed": "#284f52",
+    "diffAddedWord": "#00828b",
+    "diffRemoved": "#5c2e2e",
+    "diffRemovedDimmed": "#563f3f",
+    "diffRemovedWord": "#994c4c"
+  }
+}

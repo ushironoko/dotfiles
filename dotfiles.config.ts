@@ -85,6 +85,7 @@ export default defineConfig({
         "CLAUDE.md",
         "settings.json",
         "statusline.sh",
+        "themes",
       ],
       permissions: {
         "statusline.sh": "755",
