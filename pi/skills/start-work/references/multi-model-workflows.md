@@ -172,20 +172,16 @@ substitute `$PWD`, a shell variable, or `$(...)`.
         {
           "agentType": "codex-reviewer",
           "task": "Holistically review the uncommitted changes in <REPO>. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir '<REPO>' (Bash timeout 600000 ms). Report codex's findings faithfully, each with severity (Critical|High|Medium|Low), file:line, problem, and suggestion. Label the report reviewer=codex:holistic."
-        },
-        {
-          "agentType": "codex-reviewer",
-          "task": "Review the uncommitted changes in <REPO> for CORRECTNESS BUGS only. Use your agent's private prompt-file procedure and bash_escalated to invoke codex-stage.sh prompt with literal --dir '<REPO>' and --timeout 600. Ask Codex to read git diff and report logic errors, missing cases and broken invariants with file:line; no edits. Label the report reviewer=codex:correctness."
-        },
-        {
-          "agentType": "codex-reviewer",
-          "task": "Review the uncommitted changes in <REPO> for CONVENTION VIOLATIONS and risky patterns only. Use your agent's private prompt-file procedure and bash_escalated to invoke codex-stage.sh prompt with literal --dir '<REPO>' and --timeout 600. Ask Codex to read git diff and report only relevant risky patterns with file:line; no edits. Label the report reviewer=codex:conventions."
         }
       ]
     }
   ]
 }
 ```
+
+Start with one holistic reviewer. Add a focused correctness, domain or safety
+review only when it covers a distinct material risk. Each focused reviewer uses
+its agent's private prompt-file procedure, not an inline shell prompt.
 
 After the automatic background-completion message arrives, synthesize the
 reported results yourself: rank

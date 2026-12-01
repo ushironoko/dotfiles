@@ -64,6 +64,10 @@ Claude/Codex の PostToolUse 登録、Pi の default 登録、4 本の品質ス�
 
 wrapper の保護を削って文書に合わせるのではなく、Claude/Pi の例を同一 worktree では直列、並列化する場合は別 worktree とするよう修正した。disjoint writeScope は必要だが、OS の filesystem confinement とは区別する。Pi の大きい prompt の渡し方も、現行 reviewer が要求する controlled temporary root 直下の private file に合わせた。
 
+### レビュー例の不要なモデル起動
+
+旧 Claude Template A は3 reviewer の後に集約専用の `agent()` を、Template B は裁定専用の `agent()` を起動していた。親の責務を別の子へ渡すだけなので、その2呼び出しを削除した。Claude/Pi ともレビュー例は1回を基本にし、異なる重大リスクがある時だけ追加 lens を選ぶ。実際の性能改善率は未測定だが、例に従う場合の起動数は減る。
+
 ## 移植したもの
 
 `claude/.claude/skills/engineering/` を単一の共通ソースとした。Claude は既存 skills 配布、Codex は `~/.agents/skills` の selective 配布、Pi は `~/.pi/agent/skills/engineering` の明示的な child link。Pi の shared skills 全体の除外は解除しない。MIT attribution を同梱した。
@@ -131,15 +135,16 @@ wrapper の保護を削って文書に合わせるのではなく、Claude/Pi �
 
 ## 残すもの、まだ削れないもの
 
-| 項目                                        | 現状と判断                                                                                                   | 次の検証条件                                                                            |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| permission policy / sandbox / audit / trust | 異なる境界を守る。pstack の prose では代替できない                                                           | 権限・秘匿性の同等性を示せない削減はしない                                              |
-| SDK 互換性検査と updater rollback           | API/CLI drift や global install 破損への対策。大きいことだけで削らない                                       | 通常利用の律速なのか、保守コストが削減可能かを別測定                                    |
-| Hearth graph / read backend                 | 調査・依存関係用途がある。Bash より常に速いとはしない                                                        | 実タスクで効果を測り、index が不要な用途で強制しない                                    |
-| child-runs の concurrency 32                | 定数は確認。最適性は未測定                                                                                   | 完了率、queue、rate limit、料金を実 workload で比較してから変更                         |
-| Codex relay と各ホスト adapter              | native Codex は nesting を避ける契約あり。Pi/Claude の wrapper は認証・history guard と worktree lock を持つ | 文書の誤りは修正。保護を削る直接起動案は別評価                                          |
-| start-work の issue/worktree 手順           | 非 trivial write の競合回避という役割がある                                                                  | read-only への不要適用は engineering 側で避ける。書き込み所有権を失う一括簡略化はしない |
-| 複数 reviewer / competing PoC               | 現状は任意に使う machinery                                                                                   | 機械的変更への常時適用を避ける。レビューの独立性と検出成果で判断                        |
+| 項目                                        | 現状と判断                                                                                                   | 次の検証条件                                                                             |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| permission policy / sandbox / audit / trust | 異なる境界を守る。pstack の prose では代替できない                                                           | 権限・秘匿性の同等性を示せない削減はしない                                               |
+| SDK 互換性検査と updater rollback           | API/CLI drift や global install 破損への対策。大きいことだけで削らない                                       | 通常利用の律速なのか、保守コストが削減可能かを別測定                                     |
+| Hearth graph / read backend                 | 調査・依存関係用途がある。Bash より常に速いとはしない                                                        | 実タスクで効果を測り、index が不要な用途で強制しない                                     |
+| child-runs の concurrency 32                | 定数は確認。最適性は未測定                                                                                   | 完了率、queue、rate limit、料金を実 workload で比較してから変更                          |
+| Codex relay と各ホスト adapter              | native Codex は nesting を避ける契約あり。Pi/Claude の wrapper は認証・history guard と worktree lock を持つ | 文書の誤りは修正。保護を削る直接起動案は別評価                                           |
+| start-work の issue/worktree 手順           | 非 trivial write の競合回避という役割がある                                                                  | read-only への不要適用は engineering 側で避ける。書き込み所有権を失う一括簡略化はしない  |
+| Pi の advisory codex-stage-guard            | structured plan validator と一部重複する shell 起動を確認                                                    | 今回は維持。補完前 plan、opt-out、認証失敗の挙動を再現し、同等性を検証してから削除を判断 |
+| 複数 reviewer / competing PoC               | 現状は任意に使う machinery                                                                                   | 機械的変更への常時適用を避ける。レビューの独立性と検出成果で判断                         |
 
 公開 upstream の「便利そうな機能」をすべて常設すると、排除したい複雑性を再び増やす。方法の採用、実行基盤の再利用、個別需要まで保留する統合を区別した。
 

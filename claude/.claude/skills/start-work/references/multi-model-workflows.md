@@ -45,8 +45,8 @@ Ground rules baked into these templates:
   Claude roster (`CLAUDE_LENSES` / `CLAUDE_POCS`) is empty by default — push an
   entry ONLY as a discretionary +α that adds value codex can't (e.g. a
   cross-model Claude review of a codex PoC).
-- Claude stays the orchestrator: synthesis and judge stages are Claude `agent()`
-  calls (the aggregator role), not fan-out workers.
+- The parent owns synthesis and judgment after the workflow returns. Do not
+  launch another agent solely to aggregate reports or impersonate the parent.
 - To intentionally omit codex from a workflow, add the comment `// codex-skip`
   to the script — the PreToolUse guard hook treats it as an explicit opt-out.
 - Never auto-merge a PoC diff; it stays in its worktree for a human decision.
@@ -62,7 +62,7 @@ export const meta = {
   name: "codex-review",
   description:
     "codex-default review of the working tree (holistic + focused codex lenses), optional Claude +α, disagreement-first synthesis",
-  phases: [{ title: "Review" }, { title: "Synthesize" }],
+  phases: [{ title: "Review" }],
 };
 
 const REPO = "<absolute path to the repo or worktree under review>";
@@ -75,6 +75,9 @@ const CODEX_LENSES = [
     key: "holistic",
     prompt: `Holistically review the uncommitted changes in ${REPO}. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir ${REPO} (Bash timeout 600000 ms). Map codex's findings into the structured output faithfully; set reviewer='codex:holistic'.`,
   },
+];
+
+const OPTIONAL_CODEX_LENSES = [
   {
     key: "correctness",
     prompt: `Review the uncommitted changes in ${REPO} for CORRECTNESS BUGS only. Run codex in prompt mode: printf '%s' 'Read the uncommitted diff (git diff) in this repository and report ONLY correctness bugs — logic errors, missing cases, broken invariants, off-by-one — each with file:line.' | ~/.claude/hooks/lib/codex-stage.sh prompt --dir ${REPO} --timeout 600 (Bash timeout 600000 ms). Set reviewer='codex:correctness'.`,
@@ -139,15 +142,15 @@ const reviews = (
   ])
 ).filter(Boolean);
 
-// Synthesis is the ORCHESTRATOR role (main Claude), not a fan-out worker.
-phase("Synthesize");
-const synthesis = await agent(
-  `Synthesize these reviews. Rank cross-lens DISAGREEMENTS first (issues one lens found and the others missed), then agreements by severity. Reviews: ${JSON.stringify(reviews)}`,
-  { label: "synthesize", phase: "Synthesize" },
-);
-
-return { reviews, synthesis };
+return { reviews };
 ```
+
+The baseline runs one holistic review. Add entries from `OPTIONAL_CODEX_LENSES`
+to `CODEX_LENSES` only when distinct risks justify extra launches.
+
+After completion, the parent synthesizes the reviews. Prioritize material
+cross-lens disagreements, then verified findings by severity. No additional
+aggregation agent is needed.
 
 ## Template B: competing codex PoCs
 
@@ -156,7 +159,7 @@ export const meta = {
   name: "competing-poc",
   description:
     "Several codex PoCs implement the same spec with different approaches in isolated worktrees; each diff is reviewed; the main Claude agent judges. Optional Claude PoC +α.",
-  phases: [{ title: "Implement" }, { title: "Review" }, { title: "Judge" }],
+  phases: [{ title: "Implement" }, { title: "Review" }],
 };
 
 const SPEC = `<implementation spec: goal, constraints, files, verification>`;
@@ -268,16 +271,12 @@ const reviews = (
   )
 ).filter(Boolean);
 
-// Judge is the ORCHESTRATOR role (main Claude) — this is where the cross-model
-// perspective enters, since the fan-out workers were all codex.
-phase("Judge");
-const verdict = await agent(
-  `Competing PoCs implemented the same spec with different approaches; each diff was reviewed. As the main (Claude) orchestrator, recommend ONE PoC to adopt (with required fixes) and say what to graft from the losers. NEVER merge anything yourself — each diff stays in its worktree for a human decision. PoCs: ${JSON.stringify(pocs)} Reviews: ${JSON.stringify(reviews)}`,
-  { label: "judge", phase: "Judge" },
-);
-
-return { pocs, reviews, verdict };
+return { pocs, reviews };
 ```
+
+The parent reads the PoC diffs and reviews, recommends one base, identifies any
+useful grafts and reports the worktree paths. Do not launch a separate judge
+agent or merge any candidate automatically.
 
 ## Template C: sequential same-checkout codex-runner writes
 
