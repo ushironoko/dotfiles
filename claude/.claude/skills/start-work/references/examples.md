@@ -1,144 +1,28 @@
-# Worked Examples
+# Start-work examples
 
-Read this file when you need concrete examples of the bit-coordination workflow.
+## One bounded implementation
 
-## Example 1: Solo session (basic flow)
+The user asks for a parser fix. Inspect the relevant source and regression check, then use the host's managed worktree lifecycle for `fix/parser-input`.
 
-Even when no other sessions exist, always create an issue — another session may start later.
+Choose an unused compatibility id such as `work-a7c2-1` and create `[task:fix/parser-input#1:work-a7c2-1] Reject invalid parser input`. Retain its returned immutable bit issue id, for example `#42`. Record:
 
-```
-Session A:
-  # 1. Read plan file BEFORE entering worktree
-  Read: /Users/user/project/plans/add-validation.md
-  → retain plan content
+- Session Info: branch, worktree and main repository absolute paths.
+- Goal: invalid input returns the documented error.
+- Target Files: the parser and its focused regression test.
+- Verification: the existing test command and observable expected result.
 
-  # 2. EnterWorktree creates worktree (hook runs gwq add -b)
-  → moved to /Users/user/.worktrees/feat/add-validation
+There is no parent, plan file or approval stage. Check other open ownership, implement, run the check and inspect the diff. Add the actual command, outcome and revision or safe evidence reference to `#42`, close that exact issue through the local CLI and reread its state. No native task creation, renumbering or completion hook is required.
 
-  # 3. Install dependencies
-  bun install
+Codex also retains the stable compatibility id and verifies the exact issue state. Preserve the worktree unless the user approves removal.
 
-  # 4. Assign sequence number
-  bit issue list --all --label "session:feat/add-validation"
-  → 0 issues found → seq = 1
+## Scope discovered during work
 
-  # 5. Create parent + task issues
-  bit issue create \
-    --title "[plan:feat/add-validation#1] Add input validation" \
-    --label "session:feat/add-validation" \
-    --body "
-      ## Session Info
-      - branch: feat/add-validation
-      - worktree: /Users/user/.worktrees/feat/add-validation
-      - main repo: /Users/user/project
+The parser fix also needs its public adapter changed. Before editing the adapter, inspect other open issues. If unowned, update the task's Target Files, add one `Target added:` note and immediately recheck other open ownership before editing. If owned elsewhere, leave it alone and continue independent work or report the blocking conflict.
 
-      ## Plan
-      (full plan file content)
-    "
-  → parent issue #1
+Do not create a future migration document merely because another file became relevant.
 
-  bit issue create \
-    --title "[task:feat/add-validation#1:task_abc] Create validator" \
-    --label "session:feat/add-validation" \
-    --body "
-      parent: #1
+## Parallel workers
 
-      ## Target Files
-      - src/utils/validate.ts (create)
-      - src/commands/install.ts (modify)
+Declare each actual writer's non-overlapping paths before it starts. For wrapper runners in one Git worktree, run sequentially. Use distinct approved worktrees for parallel execution. A directory argument sets cwd, not filesystem confinement.
 
-      ## Task Description
-      Add input validation for CLI commands
-    "
-  → task issue #2
-
-  # 6. Check for other sessions
-  bit issue list --open
-  → #1, #2 [session:feat/add-validation]  ← self only
-
-  ... work ...
-
-  # 7. Complete → TaskUpdate triggers hook → close → remove worktree
-  TaskUpdate(task_abc, completed) → TaskCompleted hook → bit issue close #2
-  bit issue close #1
-  # WorktreeRemove hook runs gwq remove
-```
-
-## Example 2: Two parallel sessions (no overlap)
-
-Target Files don't overlap, so both sessions proceed independently.
-
-```
-Session A:                                Session B:
-  bit issue create                          bit issue create
-    "[task:feat/parser#1:t1]                  "[task:feat/tests#1:t2]
-     Improve CLI parser"                      Increase test coverage"
-    Target: src/cli/parser.ts (modify)        Target: tests/core/*.test.ts (modify)
-    → issue #3                                → issue #4
-       │                                         │
-  bit issue list --open                     bit issue list --open
-  → #3 parser (self)                        → #3 parser (Session A)
-  → #4 tests (Session B)                    → #4 tests (self)
-       │                                         │
-  overlap = 0 → proceed                    overlap = 0 → proceed
-       │                                         │
-  TaskUpdate → close #3                    TaskUpdate → close #4
-```
-
-## Example 3: Two parallel sessions (overlap → adjustment)
-
-When Target Files overlap, sessions coordinate. Only `modify` and `delete` ops count for overlap — `create` is unowned.
-
-```
-Session A:                                Session B:
-  bit issue create                          bit issue create
-    "Unify error handling"                    "Improve logging"
-    Target:                                   Target:
-      src/core/symlink-manager.ts (modify)      src/core/symlink-manager.ts (modify) ← overlap!
-      src/core/backup-manager.ts (modify)       src/utils/logger.ts (modify)
-    → issue #5                                → issue #6
-       │                                         │
-  bit issue list --open                     bit issue list --open
-  → #5 (self), #6 (Session B)              → #5 (Session A), #6 (self)
-       │                                         │
-  bit issue view #6                         bit issue view #5
-  → symlink-manager.ts overlaps!            → symlink-manager.ts overlaps!
-       │                                         │
-  overlap: 1 file, remaining: 1            overlap: 1 file, remaining: 1
-  → exclude + update body                  → ask user (or exclude)
-       │                                         │
-       ▼                                         ▼
-  User: "A owns symlink-manager.ts"         User: "leave symlink-manager.ts to A"
-       │                                         │
-  proceed as-is                             bit issue view #6  ← read current body
-                                            bit issue update #6 --body "<revised>"
-                                            bit issue comment add #6
-                                              "Excluded symlink-manager.ts (owned by session A)"
-```
-
-## Example 4: Resume session
-
-Resuming a previously started session from a new conversation.
-
-```
-Session A (resumed):
-  # 1. Find existing session
-  bit issue list --open --label "session:feat/add-validation"
-  → #1 [plan:feat/add-validation#1] Add input validation
-  → #2 [task:feat/add-validation#1:task_abc] Create validator
-
-  # 2. Restore context from parent issue
-  bit issue view 1
-  → plan content, session info, worktree path
-
-  # 3. Check scope changes via comments
-  bit issue comment list 2
-  → "Target added: src/utils/schema.ts (modify) - needed for schema validation"
-
-  # 4. Continue work using restored context
-  ... work ...
-
-  # 5. Complete
-  TaskUpdate(task_abc, completed)
-  bit issue close 1
-```
+Use `codex-poc` with managed isolation for competing implementations. The parent judges; no extra aggregation agent or automatic merge is needed.

@@ -30,7 +30,7 @@ Drive each alternative on the matching surface. Record what happened and what ch
 
 ## Long or multi-phase work
 
-List dependencies, owned paths and one acceptance check per independently reviewable unit in the existing plan/task store. Start with the riskiest unknown. Reuse the task issue for decisions: hypothesis, change, evidence, keep/revert. Do not log every tool call or invent a second audit store.
+Start with a directly verifiable unit and the riskiest unknown. Declare current write ownership and the relevant acceptance check in its existing task issue. Add scope as it is discovered. Record actual decisions and results there: hypothesis, change, evidence, keep/revert. Do not write a separate plan, planning parent, mandatory upfront breakdown or second audit store. An explicit user request for a design document is a different deliverable.
 
 On a failed gate, distinguish a regression at the current revision from a pre-existing failure. Never weaken the gate to make the implementation pass. Stop a losing approach, test its premise and change direction instead of stacking patches.
 

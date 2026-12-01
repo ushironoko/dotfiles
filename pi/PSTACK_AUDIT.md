@@ -135,6 +135,16 @@ Pi の task `cwd` は workflow root 内に限られる。事前作成した承�
 - babysit / shipping / autopilot-full / autopilot-stack / opening-a-pr → 既存 create-pr・認可・非同期実行を維持。変更後の再検証と依存順序の方法だけ適応。無断 PR/merge の自動化は導入しない。
 - worktree-cleanup → 既存の明示承認付き removal のまま。force removal や機械内 cache の包括削除は導入しない。
 
+## 事前の計画書を要求する運用も廃止
+
+追加確認で、旧 start-work が最新の計画ファイル探索と親 issue への全文転記、write-session がその同期、restoring-session が親の Plan section を前提にしていた。これは runtime の必須機能ではなく、skill が作っていた運用負担だった。
+
+Claude/Pi の開始・保存・再開 skill と例を、単独の task issue で現在の所有範囲・実績・検証結果を扱う形に整理した。事前の計画書、plan mode、計画用親 issue、将来工程の全件列挙、最新ファイル探索、file/issue 間の同期は要求しない。Codex と共通 engineering の案内も合わせた。長い計画書を別の issue に移す代替運用にはしない。
+
+既存の親付き issue は明示リンクから必要な状態だけ読み、親のない task は正常に再開する。native task の再作成・再採番・再リンクも既定では不要とし、既存の互換 id と不変の bit issue id を保持する。完了前に実際の検証結果を記録し、対象 issue の閉鎖状態を読み直す。Pi の完了 tool が参照するのはセッション自体の cwd なので、別 worktree での Bash 実行だけを根拠にその tool を使わない。既存 hook の曖昧な id 対応や非同期実行を手動閉鎖と競合させず、必要なら不変 issue id への直接操作を使う。scope 追加後の再照合、legacy 形式の保存・再開、秘匿識別子の除外と認可も維持する。関連95テスト、native agent 同期検査と lint は成功。これは skill の実行品質を保証する A/B eval ではない。
+
+過去の計画ファイルや issue は削除しない。ホストに組み込まれた native plan mode や実行用 workflow JSON の機能を撤去したのでもない。通常作業をそれらの計画書作成・承認待ちに誘導しない方針への変更である。
+
 ## 残すもの、まだ削れないもの
 
 | 項目                                        | 現状と判断                                                                                                   | 次の検証条件                                                                             |

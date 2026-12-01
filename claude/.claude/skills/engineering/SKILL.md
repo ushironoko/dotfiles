@@ -32,7 +32,7 @@ Delete dead branches, redundant validators and one-caller forwarding layers befo
 
 ## Budget the process
 
-Use the existing `start-work` lifecycle for non-trivial writes; use `restoring-session` and `write-session` for resumption and checkpoints. Do not create a second task store, decision log or memory system. Record important decisions and evidence pointers in the existing task issue. Pure investigations need no implementation worktree or task hierarchy unless they produce repository changes.
+Do not write upfront plans, enter plan mode or require plan approval. Do not move the same plan into a parent issue or mandatory task breakdown. Use the existing `start-work` lifecycle for lightweight write ownership, and `restoring-session` / `write-session` for actual state and evidence. Do not create a second task store, decision log or memory system. Record important decisions and evidence pointers in the existing task issue. Pure investigations need no implementation worktree or task hierarchy unless they produce repository changes.
 
 Do not run whole-project format, lint or tests after each edit. Finish a coherent unit, format only owned files when the formatter supports it, then run the narrowest useful behavioral check and the required repository gates. Never format another worker's files. A package-wide formatter is an explicit batch operation after writers finish, not an invisible post-edit mutation.
 

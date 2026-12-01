@@ -1,341 +1,101 @@
 ---
 name: start-work
-description: "Start implementation work with worktree isolation and cross-session file conflict avoidance. Use this skill when beginning any non-trivial code change: after plan mode, when creating a new branch, implementing features, fixing bugs across multiple files, or refactoring. Also use when the user mentions worktree, bit issue, session coordination, or parallel work."
+description: "Begin non-trivial implementation with worktree isolation and lightweight file ownership. Use for features, bug fixes, refactors, new branches, worktrees or parallel work. No plan document, plan mode or planning parent issue is required."
 ---
 
-# Overview
+# Start work
 
-Declare work scope and Target Files via bit issue + git worktree so that parallel Claude Code sessions can see each other's file ownership and avoid conflicts.
+Declare ownership, then implement a verifiable change. Do not write a separate plan, search for one, mirror it into an issue, or require plan-mode approval. Do not replace the removed document with a long upfront task breakdown.
 
-Every session working in a worktree creates a bit issue listing its Target Files. Since all worktrees share the same `.git`, any worktree can instantly read any other session's issues.
+Keep only the goal, current scope, task identity and acceptance evidence needed to work safely. Pure investigation and trivial edits do not need an implementation worktree or a new issue hierarchy.
 
-`bit issue` works transparently from any worktree.
+## Local-only coordination
 
-### Session Lifecycle
+Use local `bit issue init/create/list/view/update/close/reopen/comment/search` operations. Never use relay/network operations: `bit issue claim/unclaim/claims/watch/import`, `bit pr import`, `bit relay serve/sync` or `bit clone relay+*`. Do not use direct `bit notes` or `git notes`; durable memory is separate.
 
-```
-  EnterWorktree           bit issue create
- ┌──────────┐          ┌──────────────┐
- │ worktree │─────────►│ issue create │
- │  create  │          │ (Target decl)│
- │ (hook)   │          └──────┬───────┘
- └──────────┘                 │
-                    issue list (race check)
-                              │
-                       ┌──────▼───────┐
-                  ┌───►│   working    │◄───┐
-                  │    └──────┬───────┘    │
-                  │           │            │
-            scope change   pre-close    overlap
-            (re-run §3)    (issue list) → adjust
-                  │           │            │
-                  └───────────┤            │
-                              │
-                       ┌──────▼───────┐
-                       │ issue close  │
-                       └──────┬───────┘
-                              │
-                       ┌──────▼───────┐
-                       │ worktree rm  │
-                       │ (hook)       │
-                       └──────────────┘
-```
+If bit is missing or fails, report that cross-session coordination is unavailable. Continue safe independent work; do not pretend overlap detection succeeded.
 
-## 0. Prerequisites
-
-### Worktree lifecycle is managed by hooks
-
-Worktree creation/removal is handled by Claude Code's `EnterWorktree` / `WorktreeRemove` hooks — no need to run gwq commands directly.
-
-| Hook           | Action                                          |
-| -------------- | ----------------------------------------------- |
-| WorktreeCreate | `gwq add -b <name>` → returns worktree abs path |
-| WorktreeRemove | branch lookup → `gwq remove -f -b` full cleanup |
-
-After worktree creation, install dependencies based on the lock file:
+## Locate the work
 
 ```bash
-if [ -f "bun.lockb" ]; then bun install
-elif [ -f "pnpm-lock.yaml" ]; then pnpm install
-fi
+git branch --show-current
+bit issue list --open --all
 ```
 
-### CRITICAL: Prohibited commands
+Read matching task issues and their comments before starting new work. Use `restoring-session` when the branch already has relevant work. Tasks without a parent are normal. A legacy `[plan:...]` issue is optional historical context, not a prerequisite or a document to regenerate.
 
-These commands communicate via the bit relay server. Running them on a private repo leaks repository content externally. **Never execute them.**
+For new non-trivial writes, use Claude Code's managed `EnterWorktree` lifecycle with a named branch. Its hooks create the worktree. Continue from the returned absolute path. Existing owned worktrees can be reused when they match the task. Codex users follow the worktree adapter and workspace rules in `~/.codex/AGENTS.md` instead.
 
-| Prohibited                                         | Reason                        |
-| -------------------------------------------------- | ----------------------------- |
-| `bit issue claim` / `unclaim` / `claims` / `watch` | relay-based exclusive control |
-| `bit issue import` / `bit pr import`               | GitHub API access             |
-| `bit relay serve` / `bit relay sync`               | relay publishing              |
-| `bit clone relay+*`                                | relay-based clone             |
+Install dependencies from the lockfile with the repository's package manager. Use Bun for `bun.lock` or `bun.lockb`, and pnpm for `pnpm-lock.yaml`. Do not update versions merely to start work.
 
-Also denied in `settings.json` `permissions.deny`.
+## Declare the current write scope
 
-### Allowed commands (local only)
-
-`bit issue init` / `create` / `list` / `view` / `update` / `close` / `reopen` / `comment add` / `comment list` / `search`
-
-## 1. Decide: New Session or Resume
-
-```bash
-bit issue list --open
-```
-
-- **Open session exists for this branch** → go to [Resume Session](#6-resume-session)
-- **No existing session** → continue to §2
-
-## 2. Read the Plan File
-
-Worktrees have isolated filesystems. Plan files are `.gitignore`d, so `git show` won't work. Read from the main repo's absolute path.
-
-1. If the plan file path is still in the session context, use it directly
-2. Otherwise, find the latest file in the plans directory (default: `./plans`) relative to the main repo
-
-```bash
-ls -t <main-repo-path>/plans/*.md 2>/dev/null | head -1
-```
-
-If no plan file exists (minor work without plan mode), omit the Plan section from the issue body.
-
-**Important**: Reading the plan file **before entering the worktree** is the most reliable approach. After entering, you can still access it via the main repo's absolute path.
-
-## 3. Work Declaration Protocol
-
-After worktree creation, create a `TaskCreate` task, then embed the returned `task_id` in the bit issue title. This lets the TaskCompleted hook auto-identify and close the issue later.
-
-### Assign a sequence number
-
-Count **all** issues (not just open) with the session label to avoid reuse after close/reopen cycles:
+Allocate a stable compatibility id unique among the branch's issues, such as `work-<session-token>-<counter>`. Do not use a freshly recreated native task number as the canonical identity. Native task-list UI is optional, not a reason to create or renumber tasks. Count open and closed issues to avoid reusing an id or sequence number:
 
 ```bash
 bit issue list --all --label "session:<branch-name>"
-# → N issues found → next seq = N+1
 ```
 
-### Create parent issue (plan)
-
-Create a single parent issue containing the full plan. This serves as the root for all task issues in this session.
+Create one standalone issue for that unit. Create separate tasks only for independently owned work; do not enumerate hypothetical future phases. No parent or `parent:` field is required.
 
 ```bash
 bit issue create \
-  --title "[plan:<branch-name>#<seq>] <plan title in English>" \
+  --title "[task:<branch-name>#<seq>:<task_id>] <subject>" \
   --label "session:<branch-name>" \
   --body "$(cat <<'BODY'
 ## Session Info
+- branch: <branch-name>
+- worktree: <absolute-worktree-path>
+- main repo: <absolute-main-repo-path>
 
-- **branch**: <branch-name>
-- **worktree**: <worktree-absolute-path>
-- **main repo**: <main-repo-absolute-path>
-
-## Plan
-
-<full plan file content>
-BODY
-)"
-```
-
-Note the returned issue ID — all task issues reference it as their parent.
-
-### Create task issues (one per task, all upfront)
-
-For **each task** in the plan, call `TaskCreate` → get `task_id`, then create a bit issue linked to the parent.
-
-Create **all task issues before starting work**.
-
-```bash
-# Repeat for each task in the plan
-bit issue create \
-  --title "[task:<branch-name>#<seq>:<task_id>] <task summary in English>" \
-  --label "session:<branch-name>" \
-  --body "$(cat <<'BODY'
-parent: #<parent_issue_id>
+## Goal
+<one sentence describing the observable result>
 
 ## Target Files
-
 - path/to/file.ts (modify|create|delete)
 
-## Task Description
-
-<task description>
+## Verification
+<the relevant behavioral check or expected observable result>
 BODY
 )"
 ```
 
-Including `<branch-name>` and `#<seq>` in the title prevents collision when multiple sessions have the same sequential task_id.
+Keep the immutable bit issue id returned by creation: it is the identity used for updates and closure. This is an ownership record, not a plan. Keep unknown future scope out of it; add scope when the work reveals it.
 
-**Why create a parent issue?** It groups all tasks under one plan, making it easy to see the full scope of a session. On resume, reading the parent issue restores the complete plan context.
+## Check overlap
 
-**Why create all task issues upfront?** Other sessions need to see the full scope of your work across all phases to avoid conflicts. Creating issues only for the current phase causes false "no overlap" results for later phases.
+Run `bit issue list --open --all` immediately after declaration, before expanding scope and before completion. Include nested tasks; a label filter must not hide another writer. Read other sessions' relevant Target Files. Compare writes, not only branch names; check creation collisions too.
 
-**Why use absolute paths for worktree?** Needed for orphan detection and as the `cd` target on session resume.
+For overlap, leave the other session's paths untouched and continue the independent part. Read your issue immediately before updating its body, preserve concurrent edits, and add `Excluded:` or `Target added:` only when the scope changes. Recheck other open ownership immediately after recording added scope and resolve any overlap before editing it. Ask only when no safe useful work remains or authorization is missing.
 
-## 4. Cross-Session Awareness Protocol
+Partition known scopes before parallel writers start. The latest task body is authoritative for ownership; comments record actual progress and decisions, not a second plan.
 
-Check other sessions' Target Files at these three points:
+## Work and checkpoint
 
-1. **After issue create**: Run `bit issue list --open` immediately (race condition mitigation — two sessions creating issues simultaneously may both see "no overlap")
-2. **On scope change**: When you need to modify files not in your original Target Files
-3. **Before close**: Final check before completing
+Implement directly in small verifiable units. Use `write-session` for meaningful changes in actual state, before compaction or on pause. Do not synchronize any external document or scan the latest file in a planning directory.
 
-For each open issue **other than your own**, view it and extract Target Files from the body. Only consider `modify` and `delete` operations for overlap — `create` files are unowned by definition.
+Use `restoring-session` to recover existing task identities, worktree, scope, decisions and evidence. Do not recreate completed work or require a parent issue. Treat inherited claims as evidence to verify against the current artifact.
 
-```bash
-bit issue list --open
-bit issue view <other-session-id>
-```
+At checkpoints and completion, evaluate lasting knowledge separately from progress. Use the host's existing durable-memory mechanism when available, without inventing another store or copying transcripts. Ownership and current status stay in issues.
 
-## 5. Overlap Detection & Autonomous Adjustment
+## Complete
 
-### Decision Matrix
+Verify the actual result and inspect the aggregate diff. Before closing, record the actual checks, outcomes and revision or a safe evidence reference on the exact bit issue id. Close that id through the local CLI, then `bit issue view <id>` to verify its closed state. A successful close command or child exit alone is not enough.
 
-```
-overlapping = my modify/delete files ∩ other modify/delete files
-remaining   = my total targets - overlapping files
+Do not recreate a native task, rename an issue, or call `TaskUpdate(..., completed)` merely to drive bit closure. Existing completion hooks match branch plus task id and may affect multiple issues when ids collide. If no completion hook was launched, use direct exact-id closure. If a legacy TaskCompleted hook already started, first establish that its execution finished, reread the exact issue, and close it only if still open. If execution status is unknown, leave the issue open and report the pending state; do not race it with manual fallback. A legacy adapter may run only when its execution repository/branch and sole selected immutable issue id match the target. Codex follows the same identity and postcondition rules in `~/.codex/AGENTS.md`.
 
-- 0 overlapping:              proceed
-- some overlapping, remaining > 0: exclude overlapping files, update issue body + add comment
-- all modify/delete files overlap:  ask user whether to proceed with exclusions or abort
-```
+Close only completed work. There is no mandatory planning parent to close. Preserve legacy issues and historical documents unless the task explicitly owns them.
 
-### Dynamic Target Files Update
+Do not invoke worktree removal until the user explicitly approves and the worktree is clean. Preserve uncommitted work, do not use force-removal as cleanup, and follow the host's managed lifecycle. Commits, pushes, PRs and merges retain their separate authorization rules.
 
-When excluding or adding files, update the issue body to keep Target Files authoritative, then add a comment for audit trail:
+## Delegate deliberately
 
-- Files owned by another session → exclude from issue body, find alternative approach
+The parent owns synthesis and judgment. Every fan-out retains the Codex baseline unless the user explicitly opts out:
 
-```bash
-bit issue view <id>                      # read current body
-bit issue update <id> --body "<revised body with excluded files removed>"
-bit issue comment add <id> --body "Excluded path/to/file.ts (owned by session X)"
-```
+- `codex-reviewer` for findings and verification; start with one reviewer unless distinct risks justify more.
+- `codex-poc` with `isolation: "worktree"` for competing implementations.
+- `codex-runner` for explicit write scopes. One wrapper write-mode process per Git worktree; serialize shared-checkout writers or use distinct approved worktrees.
 
-- Files owned by nobody → add to issue body, record in comment
+All delegated Codex CLI launches use `~/.claude/hooks/lib/codex-stage.sh` without `-m`. Native Codex agents must not nest another CLI. Claude-family agents are optional additions, not a substitute baseline. Same-family fresh context is not cross-model coverage; state what was actually obtained.
 
-```bash
-bit issue view <id>                      # read current body
-bit issue update <id> --body "<revised body with new file added>"
-bit issue comment add <id> --body "Target added: path/to/new-file.ts (modify) - reason: ..."
-```
-
-## 6. Resume Session
-
-### 1. Find the Session
-
-```bash
-bit issue list --open --label "session:<branch-name>"
-# or
-bit issue list --open
-```
-
-### 2. Restore Context
-
-```bash
-bit issue view <id>              # plan + target files
-bit issue comment list <id>      # scope changes + progress
-```
-
-The issue body contains the canonical Target Files and plan. Comments track scope changes and progress.
-
-### 3. Continue
-
-Resume work using the restored context. The issue body is the source of truth for current Target Files.
-
-### 4. Clean Up Orphans
-
-If a session is abandoned with no committed work:
-
-```bash
-bit issue comment add <id> --body "Orphan: session abandoned"
-bit issue close <id>
-```
-
-Use `bit issue list --all` to find both open and closed sessions.
-
-## 7. Completion Protocol
-
-Close task issues **before** removing the worktree. Reversing this order creates orphan issues (issue stays open but its worktree is gone).
-
-### Task issue close
-
-**MUST**: When each task completes, immediately call `TaskUpdate(task_id, completed)`. This is the trigger that fires the TaskCompleted hook and auto-closes the matching bit issue. Without this call, the issue stays open indefinitely.
-
-```
-task done → TaskUpdate(task_id, completed) → TaskCompleted hook → bit issue close
-```
-
-The hook matches the open issue containing `[task:<branch>#<seq>:<task_id>]` in its title (legacy `[task:<branch>:<task_id>]` titles still match as a fallback). It runs async, so it doesn't block the main agent.
-
-Fallback if the hook fails (async, so no error is raised):
-
-```bash
-bit issue comment add <id> --body "Done: <summary of changes>"
-bit issue close <id>
-```
-
-### Parent issue close
-
-After all task issues are closed, close the parent plan issue:
-
-```bash
-bit issue close <parent_id>
-# WorktreeRemove hook handles gwq remove
-```
-
-## 8. Error Handling
-
-| Situation         | Response                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| bit command fails | Notify user: "Coordination disabled — overlap detection is not working." Continue work.           |
-| bit not installed | Solo mode — notify user that coordination is skipped.                                             |
-| Orphan issue      | Check `gwq list` for worktree existence. If no matching worktree, exclude from overlap detection. |
-| Worktree trouble  | `gwq list` (list all), `gwq prune` (clean stale refs), `gwq status` (check changes)               |
-
-## Cross-Model Stages (ultracode)
-
-When the session runs in ultracode mode and you author multi-agent Workflow
-scripts for the work started here, codex (a non-Claude model family) is the
-DEFAULT for every fan-out subagent, so the result is not blind to
-single-model-family biases:
-
-- Every review/verification fan-out subagent uses `agentType: 'codex-reviewer'`.
-  Differentiate lenses with codex `prompt` mode (a focused prompt on stdin);
-  `review` mode is a single holistic diff pass and does not take a focus.
-- Competing implementation PoCs use `agentType: 'codex-poc'` spawned with
-  `isolation: 'worktree'` — each codex PoC writes into its own isolated worktree
-  (a sibling of this session's worktree). Run several codex PoCs with different
-  approaches; each PoC diff is reviewed before judging.
-- Write-capable fan-out that is NOT a quarantined PoC uses
-  `agentType: 'codex-runner'` — it runs `codex-stage.sh run` (full access) from
-  a directory you assign (the main checkout or a subdirectory), WITHOUT the
-  isolated-worktree requirement. Partition write scopes yourself. The wrapper
-  permits one write-mode process per Git worktree and refuses a concurrent
-  writer with exit 16; subdirectories share that lock. Serialize runners in a
-  shared checkout or assign separate worktrees for parallel execution. Changes
-  stay uncommitted for your review. Use `codex-poc` instead
-  when the diff must stay quarantined, `codex-reviewer` for read-only review.
-- Claude subagents are permitted ONLY as optional additions (+α) that you (the
-  main Claude orchestrator) add at your own discretion — never as the mandatory
-  baseline roster. You still orchestrate, synthesize, and judge yourself.
-
-All codex calls go through `~/.claude/hooks/lib/codex-stage.sh`. For ready-made
-workflow script templates (codex-default review fan-out, competing codex PoCs),
-read `references/multi-model-workflows.md`.
-
-## Worked Examples
-
-For concrete workflow examples (solo session, parallel sessions without overlap, parallel sessions with overlap adjustment), read `references/examples.md`.
-
-## Commands Reference
-
-```bash
-bit issue create --title "..." --label "..." [--label "..."] --body "..."
-bit issue list [--open] [--closed] [--all] [--label <name>] [--parent <id>]
-bit issue view <id>
-bit issue update <id> [--title "..."] [--body "..."] [--label "..."]
-bit issue close <id>                     # idempotent
-bit issue reopen <id>                    # idempotent
-bit issue comment add <id> --body "..."
-bit issue comment list <id>
-```
+Workflow scripts are executable orchestration, not prose planning documents. See [workflow templates](references/multi-model-workflows.md) only when delegation is useful, and [examples](references/examples.md) for lightweight ownership.
