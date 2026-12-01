@@ -275,6 +275,25 @@ parallel writes, first provision distinct worktrees and use disjoint absolute
 `writeScope` paths. A runner does not require worktree isolation, but the
 wrapper does not permit concurrent write modes in the same worktree.
 
+The example below assumes `<REPO>` is the workflow root. A task's `cwd` must
+resolve inside that root; a sibling worktree is rejected even if it belongs to
+the same Git repository. Do not copy the `cwd` fields below when assigning
+pre-created sibling worktrees.
+
+For parallel writes in sibling worktrees approved for this task:
+
+1. Provision the worktrees with the managed worktree tool and retain their
+   returned absolute paths. Do not invent paths or weaken the cwd validator.
+2. Omit each runner task's `cwd`, so the Pi child stays at the workflow root.
+3. Set disjoint absolute `writeScope` paths inside the assigned worktrees.
+   In each task, pass its concrete, shell-quoted absolute path as the trusted
+   wrapper's `--dir`, using the runner's private prompt-file procedure.
+4. Review each worktree's diff separately. There is no shared aggregate diff
+   until changes are deliberately integrated; never merge them automatically.
+
+The managed wrapper has full access; this is explicit target assignment, not
+filesystem confinement. Keep its task and paths within the authorized scope.
+
 ```json
 {
   "stages": [
@@ -333,7 +352,7 @@ printf '%s' 'Read /PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly.
   ~/.claude/hooks/lib/codex-stage.sh prompt --dir '/literal/absolute path' --timeout 600
 ```
 
-For a large artifact, follow the current `codex-reviewer` agent definition:
+For every prompt, follow the current `codex-reviewer` agent definition:
 allocate one exclusive private file in the controlled temporary root, write it
 with the write tool, pass its concrete literal path, then remove that file.
 Do not substitute a nested directory or hard-coded `/tmp` path.

@@ -373,8 +373,12 @@ parent:
 - `codex-reviewer` for read-only review/verification fan-outs.
 - `codex-poc` for competing implementation PoCs — the engine REQUIRES
   `isolation: "worktree"` and provisions a dedicated linked worktree per task.
-- `codex-runner` for write-capable parallel workers — parallel runners must
-  declare disjoint `writeScope` paths (the engine rejects overlap).
+- `codex-runner` for scoped writes. The wrapper permits one write-mode process
+  per Git worktree: serialize shared-checkout runners, or use distinct approved
+  worktrees and disjoint absolute `writeScope` paths for parallel writes. Task
+  `cwd` must stay inside the workflow root. For pre-created sibling worktrees,
+  omit task `cwd` and give the trusted runner a literal absolute `--dir` inside
+  its assigned worktree. Review each resulting diff separately.
 - Created worktrees are never merged or removed automatically; results are
   reported and cleanup stays with you and the user.
 - Claude-family tasks are optional additions (+α) alongside the codex
@@ -392,7 +396,7 @@ pi's global default model unless their frontmatter pins `model:`, so pin it on
 any agent whose family the coverage depends on, and say which kind of coverage a
 stage actually provided when you synthesize.
 
-Example plan (review fan-out + a judge stage):
+Example plan (review fan-out; the parent synthesizes after completion):
 
 ```json
 {

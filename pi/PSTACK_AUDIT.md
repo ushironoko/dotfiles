@@ -62,7 +62,9 @@ Claude/Codex の PostToolUse 登録、Pi の default 登録、4 本の品質ス�
 
 `codex-stage.sh` の `acquire_write_lock` は Git worktree 単位で write-mode を排他し、競合時は exit 16。一方、旧 start-work のテンプレートは「lock しない」と説明し、同じ checkout の別 subdirectory へ並列 runner を起動していた。Pi テンプレートには `--dir` が sandbox の書き込み root になるとの記述もあったが、実際は full access の cwd 指定である。
 
-wrapper の保護を削って文書に合わせるのではなく、Claude/Pi の例を同一 worktree では直列、並列化する場合は別 worktree とするよう修正した。disjoint writeScope は必要だが、OS の filesystem confinement とは区別する。Pi の大きい prompt の渡し方も、現行 reviewer が要求する controlled temporary root 直下の private file に合わせた。
+wrapper の保護を削って文書に合わせるのではなく、Claude/Pi の例を同一 worktree では直列、並列化する場合は別 worktree とするよう修正した。disjoint writeScope は必要だが、OS の filesystem confinement とは区別する。Pi の prompt の渡し方も、入力の長さによらず現行 reviewer が要求する controlled temporary root 直下の private file に合わせた。
+
+Pi の task `cwd` は workflow root 内に限られる。事前作成した承認済みの兄弟 worktree を runner に割り当てる時は、task `cwd` を省き、trusted wrapper のリテラル絶対パス `--dir` と disjoint absolute `writeScope` で対象を指定する。各 worktree の差分は別々にレビューする。validator や wrapper の保護を緩める変更はしていない。
 
 ### レビュー例の不要なモデル起動
 
@@ -171,6 +173,7 @@ wrapper の保護を削って文書に合わせるのではなく、Claude/Pi �
 | check:pi-compat                                         | global Pi 1.6.0、実 CLI の隔離 RPC smoke を含め成功                |
 | check:pi-rules                                          | 既存の Claude ローカル Bash 許可1件に対応定義がなく失敗            |
 | Codex による独立レビュー                                | 削除・配布・安全境界を確認。指摘された runner/transport 文書を修正 |
+| 追加レビュー後の cwd/skill/template 関連テスト          | 111 pass / 0 fail。native agent 同期検査も成功                     |
 | 4つの skill routing シナリオ                            | 静的レビューのみ。実行 eval ではない                               |
 
 全体テストの2失敗は `tests/config/pi-system-prompt.test.ts` の旧文言期待。現在の Bash-first 方針と一致していない。`git show HEAD:<path>` で元の test、SYSTEM、config とその型定義だけを一時 directory に取り出して実行しても、同じ3 pass / 2 fail になった。permission-rule checker も HEAD の source/settings/rules から同一の失敗を再現した。この変更で安全ルールを拡張したり、テストを削って緑にすることはしていない。

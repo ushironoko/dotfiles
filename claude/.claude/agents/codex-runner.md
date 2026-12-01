@@ -1,6 +1,6 @@
 ---
 name: codex-runner
-description: Cross-model write-capable worker via OpenAI Codex CLI (headless, full access). Runs a codex edit/implementation task in a directory the orchestrator chooses — the main checkout or any subdirectory — WITHOUT the isolated-worktree requirement that codex-poc enforces. Use as a Workflow agentType ('codex-runner') when the main agent launches several write-capable codex workers in parallel and owns their placement; use codex-poc instead for a competing PoC that must stay isolated, and codex-reviewer for read-only review.
+description: Scoped write worker via the managed OpenAI Codex CLI launcher (headless, full access). No isolated-worktree requirement for a single run. Serialize runners in one Git worktree; assign separate worktrees for parallel writes. The parent owns placement and write scopes. Use codex-poc for competing isolated PoCs and codex-reviewer for findings only.
 model: haiku
 effort: xhigh
 pi-codex-stage-modes: run
