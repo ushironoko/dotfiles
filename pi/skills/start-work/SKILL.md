@@ -1,437 +1,103 @@
 ---
 name: start-work
-description: "Start implementation work with worktree isolation and cross-session file conflict avoidance. Use this skill when beginning any non-trivial code change: after planning, when creating a new branch, implementing features, fixing bugs across multiple files, or refactoring. Also use when the user mentions worktree, bit issue, session coordination, or parallel work."
+description: "Begin non-trivial implementation with worktree isolation and lightweight file ownership. Use for features, bug fixes, refactors, new branches, worktrees or parallel work. No plan document, plan mode or planning parent issue is required."
 ---
 
-# Overview
+# Start work
 
-pi fork of the Claude Code `start-work` skill. Declare work scope and Target
-Files via bit issue + git worktree so that parallel agent sessions (pi,
-Claude Code, and codex alike — they share the same bit issue store) can see
-each other's file ownership and avoid conflicts.
+Declare ownership, then implement a verifiable change. Do not write a separate plan, search for one, mirror it into an issue, or require plan-mode approval. Do not replace the removed document with a long upfront task breakdown.
 
-Every session working in a worktree creates a bit issue listing its Target
-Files. Since all worktrees share the same `.git`, any worktree can instantly
-read any other session's issues.
+Keep only the goal, current scope, task identity and acceptance evidence needed to work safely. Pure investigation and trivial edits do not need an implementation worktree or a new issue hierarchy.
 
-`bit issue` works transparently from any worktree.
+## Local-only coordination
 
-### Session Lifecycle
+Use local `bit issue init/create/list/view/update/close/reopen/comment/search` operations. Never use relay/network operations: `bit issue claim/unclaim/claims/watch/import`, `bit pr import`, `bit relay serve/sync` or `bit clone relay+*`. Do not use direct `bit notes` or `git notes`; project memory is separate.
 
-```
- worktree_create tool     bit issue create
- ┌──────────┐          ┌──────────────┐
- │ worktree │─────────►│ issue create │
- │  create  │          │ (Target decl)│
- └──────────┘          └──────┬───────┘
-                              │
-                    issue list (race check)
-                              │
-                       ┌──────▼───────┐
-                  ┌───►│   working    │◄───┐
-                  │    └──────┬───────┘    │
-                  │           │            │
-            scope change   pre-close    overlap
-            (re-run §3)    (issue list) → adjust
-                  │           │            │
-                  └───────────┤            │
-                              │
-                    task_completed tool (per task)
-                              │
-                       ┌──────▼───────┐
-                       │ parent close │
-                       └──────┬───────┘
-                              │
-                    worktree_remove tool (user-approved)
-```
+If bit is missing or fails, report that cross-session coordination is unavailable. Continue safe independent work; do not pretend overlap detection succeeded.
 
-## 0. Prerequisites
-
-### Worktree lifecycle is managed by pi-harness tools
-
-Worktree creation/removal is handled by the pi-harness `worktree_create` /
-`worktree_remove` tools — never run gwq commands directly.
-
-| Tool              | Contract                                                                                                        |
-| ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| `worktree_create` | `{name: <branch>}` → creates a validated linked worktree (gwq) and returns its absolute path                    |
-| `worktree_remove` | `{path: <abs>, confirmed: true}` — set `confirmed` ONLY after the USER explicitly approved; refuses dirty trees |
-
-pi has no "enter worktree" concept: after `worktree_create`, run subsequent
-bash commands with the worktree as the working directory (`cd <worktree> && …`).
-
-After worktree creation, install dependencies based on the lock file:
+## Locate the work
 
 ```bash
-if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then bun install
-elif [ -f "pnpm-lock.yaml" ]; then pnpm install
-fi
+git branch --show-current
+bit issue list --open --all
 ```
 
-### CRITICAL: Prohibited commands
+Read matching task issues and their comments before starting new work. Use `restoring-session` when the branch already has relevant work. Tasks without a parent are normal. A legacy `[plan:...]` issue is optional historical context, not a prerequisite or a document to regenerate.
 
-These commands communicate via the bit relay server. Running them on a private
-repo leaks repository content externally. **Never execute them.**
+For new non-trivial writes, use `worktree_create` with a named branch. Continue commands from its returned absolute path. Do not run raw worktree-management commands instead of the managed tools. Existing owned worktrees can be reused when they match the task.
 
-| Prohibited                                         | Reason                        |
-| -------------------------------------------------- | ----------------------------- |
-| `bit issue claim` / `unclaim` / `claims` / `watch` | relay-based exclusive control |
-| `bit issue import` / `bit pr import`               | GitHub API access             |
-| `bit relay serve` / `bit relay sync`               | relay publishing              |
-| `bit clone relay+*`                                | relay-based clone             |
+Install dependencies from the lockfile with the repository's package manager. Use Bun for `bun.lock` or `bun.lockb`, and pnpm for `pnpm-lock.yaml`. Do not update versions merely to start work.
 
-The pi-harness permission policy also denies them.
+## Declare the current write scope
 
-### Allowed commands (local only)
-
-`bit issue init` / `create` / `list` / `view` / `update` / `close` / `reopen` / `comment add` / `comment list` / `search`
-
-### Project memory is feature-owned
-
-The pi-harness project-memory feature performs bounded aggregate startup recall
-for trusted repositories. `start-work` must not repeat that recall or turn it
-into a per-branch setup step.
-
-Bit issues remain authoritative for the session plan, Target Files, task
-progress, decisions, and blockers. Durable project knowledge is a separate
-concern handled through the structured `memory_recall` / `memory_update` tools
-and the `project-memory` skill. Never access `bit notes` or `git notes`
-directly, and never add a memory consolidation step to this lifecycle: managed
-session/writer refs remain readable through aggregate recall.
-
-## 1. Decide: New Session or Resume
-
-```bash
-bit issue list --open
-```
-
-- **Open session exists for this branch** → go to [Resume Session](#6-resume-session)
-- **No existing session** → continue to §2
-
-## 2. Read the Plan File
-
-Worktrees have isolated filesystems. Plan files are `.gitignore`d, so
-`git show` won't work. Read from the main repo's absolute path.
-
-1. If the plan file path is still in the session context, use it directly
-2. Otherwise, find the latest file in the plans directory (default: `./plans`) relative to the main repo
-
-```bash
-ls -t <main-repo-path>/plans/*.md 2>/dev/null | head -1
-```
-
-If no plan file exists (minor work without a plan), omit the Plan section from
-the issue body.
-
-**Important**: Read the plan file **before switching to the worktree
-directory**; afterwards you can still access it via the main repo's absolute
-path.
-
-## 3. Work Declaration Protocol
-
-pi has no built-in task list. Assign task ids yourself as **sequential
-integers (1..N) unique within this session** and embed them in the bit issue
-titles. The `task_completed` tool later uses the same id to close the issue.
-
-### Assign a sequence number
-
-Count **all** issues (not just open) with the session label to avoid reuse
-after close/reopen cycles:
+Assign a stable task id unused among this branch's issues. Existing ids are retained on resume; a new id can use `work-<session-token>-<counter>`. Keep the immutable bit issue id returned by creation for updates and closure. Count open and closed issues to avoid reusing an id or sequence number:
 
 ```bash
 bit issue list --all --label "session:<branch-name>"
-# → N issues found → next seq = N+1
 ```
 
-### Create parent issue (plan)
-
-Create a single parent issue containing the full plan. This serves as the root
-for all task issues in this session.
+Create one standalone issue for the current unit of work. Create separate tasks only for independently owned work; do not enumerate hypothetical future phases. No parent or `parent:` field is required.
 
 ```bash
 bit issue create \
-  --title "[plan:<branch-name>#<seq>] <plan title in English>" \
+  --title "[task:<branch-name>#<seq>:<task_id>] <subject>" \
   --label "session:<branch-name>" \
   --body "$(cat <<'BODY'
 ## Session Info
+- branch: <branch-name>
+- worktree: <absolute-worktree-path>
+- main repo: <absolute-main-repo-path>
 
-- **branch**: <branch-name>
-- **worktree**: <worktree-absolute-path>
-- **main repo**: <main-repo-absolute-path>
-
-## Plan
-
-<full plan file content>
-BODY
-)"
-```
-
-Note the returned issue ID — all task issues reference it as their parent.
-
-### Create task issues (one per task, all upfront)
-
-For **each task** in the plan, pick the next task id, then create a bit issue
-linked to the parent. Create **all task issues before starting work**.
-
-```bash
-# Repeat for each task in the plan
-bit issue create \
-  --title "[task:<branch-name>#<seq>:<task_id>] <task summary in English>" \
-  --label "session:<branch-name>" \
-  --body "$(cat <<'BODY'
-parent: #<parent_issue_id>
+## Goal
+<one sentence describing the observable result>
 
 ## Target Files
-
 - path/to/file.ts (modify|create|delete)
 
-## Task Description
-
-<task description>
+## Verification
+<the relevant behavioral check or expected observable result>
 BODY
 )"
 ```
 
-Including `<branch-name>` and `#<seq>` in the title prevents collision when
-multiple sessions have the same sequential task_id.
+This is an ownership record, not a plan. Keep unknown future scope out of it; add scope when the work reveals it.
 
-**Why create a parent issue?** It groups all tasks under one plan, making it
-easy to see the full scope of a session. On resume, reading the parent issue
-restores the complete plan context.
+## Check overlap
 
-**Why create all task issues upfront?** Other sessions need to see the full
-scope of your work across all phases to avoid conflicts. Creating issues only
-for the current phase causes false "no overlap" results for later phases.
+Run `bit issue list --open --all` immediately after declaration, before expanding scope and before completion. Include nested tasks; a label filter must not hide another writer. Read other sessions' relevant Target Files. Compare writes, not only branch names; check creation collisions too.
 
-**Why use absolute paths for worktree?** Needed for orphan detection and as
-the working-directory target on session resume.
+For overlap, leave the other session's paths untouched and continue the independent part. Read your issue immediately before updating its body, preserve concurrent edits, and add `Excluded:` or `Target added:` only when the scope changes. Recheck other open ownership immediately after recording added scope and resolve any overlap before editing it. Ask only when no safe useful work remains or authorization is missing.
 
-## 4. Cross-Session Awareness Protocol
+Partition known scopes before parallel writers start. The latest task body is authoritative for ownership; comments record actual progress and decisions, not a second plan.
 
-Check other sessions' Target Files at these three points:
+## Work and checkpoint
 
-1. **After issue create**: Run `bit issue list --open` immediately (race condition mitigation — two sessions creating issues simultaneously may both see "no overlap")
-2. **On scope change**: When you need to modify files not in your original Target Files
-3. **Before close**: Final check before completing
+Implement directly in small verifiable units. Use `write-session` for meaningful changes in actual state, before compaction or on pause. Do not synchronize any external document or scan the latest file in a planning directory.
 
-For each open issue **other than your own**, view it and extract Target Files
-from the body. Only consider `modify` and `delete` operations for overlap —
-`create` files are unowned by definition.
+Use `restoring-session` to recover existing task ids, worktree, scope, decisions and evidence. Do not recreate completed work or require a parent issue. Treat inherited claims as evidence to verify against the current artifact.
 
-```bash
-bit issue list --open
-bit issue view <other-session-id>
-```
+Project-memory startup recall is feature-owned. Do not repeat it here. Evaluate lasting knowledge at checkpoints and completion, using the `project-memory` skill and structured tools when available. Progress and ownership stay in issues; memory is not a task store. Children never write durable memory.
 
-## 5. Overlap Detection & Autonomous Adjustment
+## Complete
 
-### Decision Matrix
+Verify the actual result and inspect the aggregate diff. Before closing, record actual checks, outcomes and revision or a safe evidence reference on the exact bit issue id.
 
-```
-overlapping = my modify/delete files ∩ other modify/delete files
-remaining   = my total targets - overlapping files
+`worktree_create` does not change the Pi session's cwd. Running Bash commands from its returned path does not move `task_completed` into that worktree either. Use `task_completed` only when the Pi session itself is rooted in the task's worktree and its repository/branch/task-id mapping selects exactly the retained immutable issue id, with no other match. Otherwise close the recorded immutable issue id through the local CLI from its repository, without invoking a completion adapter against the wrong branch. In either path, reread the exact issue and verify it is closed. A successful command or child exit alone is not enough.
 
-- 0 overlapping:              proceed
-- some overlapping, remaining > 0: exclude overlapping files, update issue body + add comment
-- all modify/delete files overlap:  ask user whether to proceed with exclusions or abort
-```
+Close only completed work. There is no mandatory planning parent to close. Preserve legacy issues and historical documents unless the task explicitly owns them.
 
-### Dynamic Target Files Update
+Keep the worktree unless removal is authorized. `worktree_remove` requires explicit user approval, `confirmed: true`, a clean harness-created linked worktree and the returned absolute path. Never remove it merely because the task ended. Commits, pushes, PRs and merges retain their separate authorization rules.
 
-When excluding or adding files, update the issue body to keep Target Files
-authoritative, then add a comment for audit trail:
+## Delegate deliberately
 
-- Files owned by another session → exclude from issue body, find alternative approach
+The parent owns synthesis and judgment. Use background `subagent` / `workflow` completion, not polling. Every fan-out retains the Codex baseline unless the user explicitly opts out:
 
-```bash
-bit issue view <id>                      # read current body
-bit issue update <id> --body "<revised body with excluded files removed>"
-bit issue comment add <id> --body "Excluded path/to/file.ts (owned by session X)"
-```
+- `codex-reviewer` for findings and verification; start with one reviewer unless distinct risks justify more.
+- `codex-poc` with `isolation: "worktree"` for competing implementations.
+- `codex-runner` for explicit write scopes. One wrapper write-mode process per Git worktree; serialize shared-checkout writers or use distinct approved worktrees and disjoint absolute scopes.
 
-- Files owned by nobody → add to issue body, record in comment
+A workflow task's `cwd` must remain inside the workflow root. For an approved pre-created sibling worktree, omit task `cwd` and assign its literal absolute wrapper `--dir` in the brief. This is target assignment, not filesystem confinement. Review each resulting worktree diff separately.
 
-```bash
-bit issue view <id>                      # read current body
-bit issue update <id> --body "<revised body with new file added>"
-bit issue comment add <id> --body "Target added: path/to/new-file.ts (modify) - reason: ..."
-```
+All delegated Codex CLI launches use `~/.claude/hooks/lib/codex-stage.sh` without `-m`. Native Codex agents must not nest another CLI. Claude-family agents are optional additions, not a substitute baseline. Same-family fresh context is not cross-model coverage; state what was actually obtained.
 
-## 6. Resume Session
-
-### 1. Find the Session
-
-```bash
-bit issue list --open --label "session:<branch-name>"
-# or
-bit issue list --open
-```
-
-### 2. Restore Context
-
-```bash
-bit issue view <id>              # plan + target files
-bit issue comment list <id>      # scope changes + progress
-```
-
-The issue body contains the canonical Target Files and plan. Comments track
-scope changes and progress.
-
-### 3. Continue
-
-Resume work using the restored context. The issue body is the source of truth
-for current Target Files.
-
-### 4. Clean Up Orphans
-
-If a session is abandoned with no committed work:
-
-```bash
-bit issue comment add <id> --body "Orphan: session abandoned"
-bit issue close <id>
-```
-
-Use `bit issue list --all` to find both open and closed sessions.
-
-## 7. Completion Protocol
-
-Close task issues **before** removing the worktree. Reversing this order
-creates orphan issues (issue stays open but its worktree is gone).
-
-### Proactive durable-memory checkpoint
-
-Before closing each task, creating or materially updating a pull request,
-closing the parent plan, pausing work, or ending the session, the main parent
-agent **MUST** evaluate whether the completed work produced a verified durable
-fact, decision, constraint, reusable feedback item, or stable reference. Do not
-wait for an explicit user request.
-
-Follow the `project-memory` recall-before-put workflow. A no-candidate or
-already-represented result is a valid no-op. When a candidate clearly meets the
-criteria, promote it through `memory_update` without asking merely for
-confirmation; uncertainty requires verification or no write. Memory
-unavailability does not block task/issue completion. Children only return a
-proposed path, description, distilled content, and evidence to the parent.
-
-### Task issue close
-
-**MUST**: When each task completes, immediately call the `task_completed`
-tool with the task's id:
-
-```
-task done → task_completed {task_id: "<task_id>", task_subject: "<summary>"}
-```
-
-The tool runs the bit issue close hook for the matching
-`[task:<branch>#<seq>:<task_id>]` title and then **verifies the issue is
-actually closed** (fail-closed; verification is skipped only when the `bit`
-executable is unavailable). If the tool reports failure, fall back to manual
-close:
-
-```bash
-bit issue comment add <id> --body "Done: <summary of changes>"
-bit issue close <id>
-```
-
-### Parent issue close
-
-After all task issues are closed, close the parent plan issue, then ask the
-USER whether to remove the worktree. Only after explicit approval call:
-
-```
-worktree_remove {path: "<worktree-absolute-path>", confirmed: true}
-```
-
-The tool refuses dirty trees and verifies the removal afterwards.
-
-There is no project-memory consolidation or branch-note cleanup step before
-closing the parent. The proactive checkpoint above promotes only genuinely
-durable items through the `project-memory` workflow; temporary session state
-stays in the issues.
-
-## 8. Error Handling
-
-| Situation         | Response                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------- |
-| bit command fails | Notify user: "Coordination disabled — overlap detection is not working." Continue work.           |
-| bit not installed | Solo mode — notify user that coordination is skipped.                                             |
-| Orphan issue      | Check `gwq list` for worktree existence. If no matching worktree, exclude from overlap detection. |
-| Worktree trouble  | `gwq list` (list all), `gwq prune` (clean stale refs), `gwq status` (check changes)               |
-
-## Cross-Model Stages (workflow tool)
-
-For multi-agent fan-out on the work started here, use the pi-harness
-`workflow` tool. It takes a declarative plan and the engine enforces the
-cross-model ground rules in code. The call returns an acceptance/invocation ID
-immediately; do not synthesize that acceptance text. Continue only when the
-automatic background-completion message delivers the staged results to the
-parent:
-
-- Fan-out stages default to codex agents; a stage whose roster has no
-  codex-family task is rejected unless the USER explicitly opted out
-  (`codexSkip: true`).
-- `codex-reviewer` for read-only review/verification fan-outs.
-- `codex-poc` for competing implementation PoCs — the engine REQUIRES
-  `isolation: "worktree"` and provisions a dedicated linked worktree per task.
-- `codex-runner` for write-capable parallel workers — parallel runners must
-  declare disjoint `writeScope` paths (the engine rejects overlap).
-- Created worktrees are never merged or removed automatically; results are
-  reported and cleanup stays with you and the user.
-- Claude-family tasks are optional additions (+α) alongside the codex
-  baseline, never the roster by themselves. You (the parent agent) still
-  orchestrate, synthesize, and judge.
-
-**Cross-model vs fresh-context.** A codex-default fan-out gives true
-_cross-model_ coverage only when the reviewer's model family differs from the
-author's — e.g. a Claude parent orchestrating codex reviewers, or a Claude +α
-lens over a codex PoC. When author and reviewer share a family (a codex parent
-with codex reviewers, or a Claude lens over Claude-authored work) the review is
-_fresh-context_: a new context window of the same family, which catches
-context/anchoring bias but NOT model-family blind spots. Child agents run on
-pi's global default model unless their frontmatter pins `model:`, so pin it on
-any agent whose family the coverage depends on, and say which kind of coverage a
-stage actually provided when you synthesize.
-
-Example plan (review fan-out + a judge stage):
-
-```json
-{
-  "stages": [
-    {
-      "mode": "fanout",
-      "tasks": [
-        {
-          "agentType": "codex-reviewer",
-          "task": "Review the uncommitted diff for correctness bugs. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir <repo>"
-        },
-        {
-          "agentType": "codex-reviewer",
-          "task": "Review the uncommitted diff for convention violations via codex prompt mode"
-        }
-      ]
-    }
-  ]
-}
-```
-
-For ready-made plan shapes (review fan-out, competing codex PoCs, parallel
-codex-runner writes), read `references/multi-model-workflows.md`.
-
-## Worked Examples
-
-For concrete workflow examples (solo session, parallel sessions without
-overlap, parallel sessions with overlap adjustment), read
-`references/examples.md`.
-
-## Commands Reference
-
-```bash
-bit issue create --title "..." --label "..." [--label "..."] --body "..."
-bit issue list [--open] [--closed] [--all] [--label <name>] [--parent <id>]
-bit issue view <id>
-bit issue update <id> [--title "..."] [--body "..."] [--label "..."]
-bit issue close <id>                     # idempotent
-bit issue reopen <id>                    # idempotent
-bit issue comment add <id> --body "..."
-bit issue comment list <id>
-```
+A `workflow` plan is an executable tool argument, not a prose planning document. Its validator, isolation and scope contracts remain. See [workflow templates](references/multi-model-workflows.md) only when delegation is useful, and [examples](references/examples.md) for lightweight ownership.

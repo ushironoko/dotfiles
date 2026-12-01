@@ -25,7 +25,7 @@ deployment with `bun run src/index.ts install -d` before applying it.
 | ------------------- | ----------------------------------------------------------- |
 | `PreToolUse`        | Native `PreToolUse` adapters                                |
 | `PermissionRequest` | Native `PermissionRequest` adapter                          |
-| `PostToolUse`       | Native `PostToolUse` adapters for `apply_patch`             |
+| `PostToolUse`       | No automatic per-edit quality commands                      |
 | `UserPromptSubmit`  | Native hook with Codex-native ultracode context             |
 | `Stop`              | Native notification hook                                    |
 | `Notification`      | TUI notifications plus the `Stop` notification adapter      |
@@ -44,11 +44,15 @@ command handlers, or command-rendered status lines. The compatibility layer
 preserves their outcomes without registering unsupported handlers. The TUI
 status line therefore uses built-in Codex items.
 
-User hooks are global, so the formatter fails closed unless the current path
-is covered by a `trust_level = "trusted"` project in the live Codex config. Missing Bun/TOML support, a missing config, or a
-parse error means repository-defined commands are skipped. `SubagentStop` is
-not used for task closure because the event does not prove successful
-completion.
+Per-edit whole-project formatting and lexical type-safety hooks are retired.
+Format owned files after a coherent change, then run the project's behavioral
+checks, parser-aware lint and compiler explicitly. The shared `engineering`
+skill supplies task-specific methods adapted from pstack without another CLI,
+model router or task store. See [the audit](../pi/PSTACK_AUDIT.md).
+
+`SubagentStop` is not used for task closure because the event does not prove
+successful completion. Permission, bit-command and worktree protections are
+unchanged.
 
 The explicit worktree adapter cannot move an already-running CLI/local session
 into the returned path. Continue in a native Codex Worktree task or reopen that

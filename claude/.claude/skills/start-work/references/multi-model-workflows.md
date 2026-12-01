@@ -11,11 +11,10 @@ integration shapes:
 2. **Competing codex PoCs** — several `codex-poc` agents implement the same spec
    with different approaches, each in its own isolated worktree; each diff is
    reviewed and the main Claude agent judges. An optional Claude PoC is +α.
-3. **Parallel codex-runner writes** — several `codex-runner` agents each perform
-   a write task in a directory you place them in (the main checkout or a
-   subdirectory, no isolated-worktree requirement), scoped to non-overlapping
-   paths; the aggregate diff is then reviewed. Use this when the work is a set of
-   independent edits rather than competing whole-spec PoCs.
+3. **Scoped codex-runner writes** — runners use assigned directories and
+   non-overlapping scopes. Serialize writes in one Git worktree; use distinct
+   worktrees for parallel execution. Review the diffs after writers finish.
+   No isolated worktree is required for a single runner.
 
 Ground rules baked into these templates:
 
@@ -33,12 +32,12 @@ Ground rules baked into these templates:
 - `codex-runner` is the write-capable fan-out WITHOUT the worktree requirement:
   `codex-stage.sh run --dir <abs>` runs codex from a directory you place
   it in (the main checkout or a subdirectory, which must be a git work tree). The
-  wrapper does NOT lock the tree — when you run several in parallel you MUST
-  partition their write scope (distinct files/dirs) yourself, or concurrent
-  writes to the same path corrupt it. Changes stay uncommitted; never
-  auto-commit or merge. A subdirectory `--dir` does not confine writes; state
-  the write scope in each runner's prompt. The wrapper's post-run summary is repo-wide, so under parallel same-checkout runs
-  only the aggregate review is authoritative (per-runner diffstats overlap).
+  wrapper permits one write-mode process per Git worktree and refuses a
+  concurrent writer with exit 16. Subdirectories share that lock. Serialize
+  same-checkout runners or use separate worktrees for parallel execution.
+  Partition scopes either way. A subdirectory `--dir` does not confine writes.
+  Changes stay uncommitted; never auto-commit or merge. Review the aggregate
+  diff after all writers finish.
 - For codex reviewer lens diversity use `prompt` mode (a focused prompt on
   stdin); `review` mode is a single holistic diff pass and takes no focus, so
   use it at most once per fan-out.
@@ -46,8 +45,8 @@ Ground rules baked into these templates:
   Claude roster (`CLAUDE_LENSES` / `CLAUDE_POCS`) is empty by default — push an
   entry ONLY as a discretionary +α that adds value codex can't (e.g. a
   cross-model Claude review of a codex PoC).
-- Claude stays the orchestrator: synthesis and judge stages are Claude `agent()`
-  calls (the aggregator role), not fan-out workers.
+- The parent owns synthesis and judgment after the workflow returns. Do not
+  launch another agent solely to aggregate reports or impersonate the parent.
 - To intentionally omit codex from a workflow, add the comment `// codex-skip`
   to the script — the PreToolUse guard hook treats it as an explicit opt-out.
 - Never auto-merge a PoC diff; it stays in its worktree for a human decision.
@@ -63,7 +62,7 @@ export const meta = {
   name: "codex-review",
   description:
     "codex-default review of the working tree (holistic + focused codex lenses), optional Claude +α, disagreement-first synthesis",
-  phases: [{ title: "Review" }, { title: "Synthesize" }],
+  phases: [{ title: "Review" }],
 };
 
 const REPO = "<absolute path to the repo or worktree under review>";
@@ -76,6 +75,9 @@ const CODEX_LENSES = [
     key: "holistic",
     prompt: `Holistically review the uncommitted changes in ${REPO}. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir ${REPO} (Bash timeout 600000 ms). Map codex's findings into the structured output faithfully; set reviewer='codex:holistic'.`,
   },
+];
+
+const OPTIONAL_CODEX_LENSES = [
   {
     key: "correctness",
     prompt: `Review the uncommitted changes in ${REPO} for CORRECTNESS BUGS only. Run codex in prompt mode: printf '%s' 'Read the uncommitted diff (git diff) in this repository and report ONLY correctness bugs — logic errors, missing cases, broken invariants, off-by-one — each with file:line.' | ~/.claude/hooks/lib/codex-stage.sh prompt --dir ${REPO} --timeout 600 (Bash timeout 600000 ms). Set reviewer='codex:correctness'.`,
@@ -140,15 +142,15 @@ const reviews = (
   ])
 ).filter(Boolean);
 
-// Synthesis is the ORCHESTRATOR role (main Claude), not a fan-out worker.
-phase("Synthesize");
-const synthesis = await agent(
-  `Synthesize these reviews. Rank cross-lens DISAGREEMENTS first (issues one lens found and the others missed), then agreements by severity. Reviews: ${JSON.stringify(reviews)}`,
-  { label: "synthesize", phase: "Synthesize" },
-);
-
-return { reviews, synthesis };
+return { reviews };
 ```
+
+The baseline runs one holistic review. Add entries from `OPTIONAL_CODEX_LENSES`
+to `CODEX_LENSES` only when distinct risks justify extra launches.
+
+After completion, the parent synthesizes the reviews. Prioritize material
+cross-lens disagreements, then verified findings by severity. No additional
+aggregation agent is needed.
 
 ## Template B: competing codex PoCs
 
@@ -157,7 +159,7 @@ export const meta = {
   name: "competing-poc",
   description:
     "Several codex PoCs implement the same spec with different approaches in isolated worktrees; each diff is reviewed; the main Claude agent judges. Optional Claude PoC +α.",
-  phases: [{ title: "Implement" }, { title: "Review" }, { title: "Judge" }],
+  phases: [{ title: "Implement" }, { title: "Review" }],
 };
 
 const SPEC = `<implementation spec: goal, constraints, files, verification>`;
@@ -269,32 +271,25 @@ const reviews = (
   )
 ).filter(Boolean);
 
-// Judge is the ORCHESTRATOR role (main Claude) — this is where the cross-model
-// perspective enters, since the fan-out workers were all codex.
-phase("Judge");
-const verdict = await agent(
-  `Competing PoCs implemented the same spec with different approaches; each diff was reviewed. As the main (Claude) orchestrator, recommend ONE PoC to adopt (with required fixes) and say what to graft from the losers. NEVER merge anything yourself — each diff stays in its worktree for a human decision. PoCs: ${JSON.stringify(pocs)} Reviews: ${JSON.stringify(reviews)}`,
-  { label: "judge", phase: "Judge" },
-);
-
-return { pocs, reviews, verdict };
+return { pocs, reviews };
 ```
 
-## Template C: parallel codex-runner writes
+The parent reads the PoC diffs and reviews, recommends one base, identifies any
+useful grafts and reports the worktree paths. Do not launch a separate judge
+agent or merge any candidate automatically.
+
+## Template C: sequential same-checkout codex-runner writes
 
 ```js
 export const meta = {
-  name: "codex-runner-fanout",
+  name: "codex-runner-scoped",
   description:
-    "Fan out independent write tasks to parallel codex-runner workers (each scoped to its own files/dir in the same checkout), then codex-review the aggregate diff",
+    "Run scoped writes sequentially in one checkout, then review the aggregate diff",
   phases: [{ title: "Write" }, { title: "Review" }],
 };
 
 const REPO = "<absolute path to the repo or worktree the runners write into>";
 
-// Independent sub-tasks. CRITICAL: `scope` paths must NOT overlap between tasks —
-// parallel codex-runner writes to the same path corrupt the tree (the wrapper
-// does not lock). Point each runner at its own subdirectory when possible.
 const TASKS = [
   {
     key: "module-a",
@@ -346,24 +341,20 @@ const REVIEW_SCHEMA = {
   required: ["reviewer", "summary", "findings"],
 };
 
-// Barrier is correct here: the aggregate review needs ALL writes finished first.
 phase("Write");
-const runs = (
-  await parallel(
-    TASKS.map(
-      (t) => () =>
-        agent(
-          `Delegate this write task to codex, scoped to ${t.dir} (--dir). Touch ONLY ${t.scope}; do not write outside it. Spec: ${t.spec}\nRun: ~/.claude/hooks/lib/codex-stage.sh run --dir ${t.dir} --timeout 600 (task on stdin; Bash timeout 600000 ms). Report dir='${t.dir}', codex's summary, git diff --stat, and status ('complete' or 'incomplete').`,
-          {
-            label: `run:${t.key}`,
-            phase: "Write",
-            agentType: "codex-runner",
-            schema: RUN_SCHEMA,
-          },
-        ),
-    ),
-  )
-).filter(Boolean);
+const runs = [];
+for (const t of TASKS) {
+  const result = await agent(
+    `Delegate this write task to codex, scoped to ${t.dir} (--dir). Touch ONLY ${t.scope}; do not write outside it. Spec: ${t.spec}\nRun: ~/.claude/hooks/lib/codex-stage.sh run --dir '${t.dir}' --timeout 600 (task on stdin; Bash timeout 600000 ms). Report dir='${t.dir}', codex's summary, git diff --stat, and status ('complete' or 'incomplete').`,
+    {
+      label: `run:${t.key}`,
+      phase: "Write",
+      agentType: "codex-runner",
+      schema: RUN_SCHEMA,
+    },
+  );
+  if (result) runs.push(result);
+}
 
 // codex-reviewer is instructed to report findings only, so it shares the checkout.
 phase("Review");
@@ -380,6 +371,10 @@ const review = await agent(
 // Nothing is committed — the main agent decides what to keep.
 return { runs, review };
 ```
+
+For parallel writes, provision distinct worktrees before launching the runners.
+The wrapper locks the worktree, not the chosen subdirectory. Scopes still need
+partitioning; `--dir` is cwd, not filesystem confinement.
 
 ## Wrapper quick reference
 

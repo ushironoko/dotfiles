@@ -302,7 +302,7 @@ describe("interpretUserPromptSubmit", () => {
 });
 
 describe("buildRegistry", () => {
-  test("builds the Phase 2B hook table from harness paths", () => {
+  test("builds the default hook table from harness paths", () => {
     const paths = resolvePaths("/tmp/pi-harness-home");
     const fullRegistry = buildRegistry(paths);
     const registry = fullRegistry.map((spec) => ({
@@ -331,27 +331,6 @@ describe("buildRegistry", () => {
         maxOutputBytes: 65_536,
       },
       {
-        id: "coding-cycle",
-        stage: "tool_result",
-        matcher: "/^(Write|Edit|MultiEdit)$/",
-        script: join(paths.claudeHooksDir, "post_tool_use/coding_cycle.sh"),
-        timeoutMs: 60_000,
-        maxOutputBytes: 65_536,
-        requiresTrust: true,
-      },
-      {
-        id: "type-safety-check",
-        stage: "tool_result",
-        matcher: "/^(Write|Edit|MultiEdit)$/",
-        script: join(
-          paths.claudeHooksDir,
-          "post_tool_use/type_safety_check.sh",
-        ),
-        timeoutMs: 10_000,
-        maxOutputBytes: 65_536,
-        requiresTrust: true,
-      },
-      {
         id: "ultracode-codex-context",
         stage: "before_agent_start",
         matcher: undefined,
@@ -370,8 +349,6 @@ describe("buildRegistry", () => {
     ]);
     expect(partition.remaining.map(({ id }) => id)).toEqual([
       "codex-stage-guard",
-      "coding-cycle",
-      "type-safety-check",
       "ultracode-codex-context",
     ]);
   });

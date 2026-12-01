@@ -1,13 +1,3 @@
-/**
- * Fail-closed trusted-root gate (S2 in the plan).
- *
- * pi's own project trust only protects loading project-local resources; it
- * does not cover commands this global extension spawns itself (verified in
- * Phase 0, V12). Any feature that executes repository-defined commands
- * (format via coding_cycle, lint/typecheck/test via statusline) must pass
- * this gate first. Unknown roots, unreadable config, and symlink escapes all
- * resolve to "not trusted" — features then skip silently.
- */
 import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { updateLocalConfig } from "./local-config";

@@ -5,8 +5,11 @@ the user in Japanese unless they request another language.
 
 ## Required workflow
 
-- Uncover missing requirements when a plan is genuinely underspecified. Inspect
-  the repository first; do not ask for facts that can be discovered locally.
+- Inspect the repository to uncover missing requirements; do not ask for facts
+  that can be discovered locally.
+- Do not write upfront plan documents, enter plan mode, or require plan
+  approval for normal implementation. Use direct, verifiable work with a short
+  ownership/current-state record; do not move a full plan into an issue.
 - Use `start-work` before beginning non-trivial code changes.
 - Research current technical guidance when it can have changed. Prefer primary
   and official sources.
@@ -24,14 +27,18 @@ skill uses Claude-specific nouns, translate them to Codex as follows:
   agent from `~/.codex/agents`.
 - `Workflow` means Codex multi-agent orchestration: spawn bounded independent
   agents, wait for them, and synthesize their results in the parent thread.
-- `TaskList`, `TaskCreate`, and `TaskUpdate` use the Codex plan mechanism for
-  visible progress, but native plan items have no stable task id. Before
-  creating each bit-backed task, allocate a stable compatibility id such as
-  `codex-<session-seq>-<task-seq>`, record it in the plan item, and embed the
-  same id in the bit issue title. After the parent has verified successful
-  completion, update the plan and explicitly run
-  `bash ~/.codex/hooks/task_completed/bit_issue_update.sh <compat-id> <subject>`.
-  Never infer completion from `SubagentStop` or an `agent_id`.
+- `TaskList`, `TaskCreate`, and `TaskUpdate` refer to task/progress tracking,
+  not a requirement to create a plan. A bit-backed task needs a stable
+  compatibility id such as `codex-<session-seq>-<task-seq>` embedded in its
+  issue title. Native progress UI is optional and is not the identity source.
+  Record actual verification results on the immutable bit issue id, close that
+  exact id through the local CLI and reread its state. The legacy completion
+  adapter `bash ~/.codex/hooks/task_completed/bit_issue_update.sh <compat-id> <subject>`
+  is optional. Before invoking it, verify that its execution directory belongs
+  to the target repository and branch, and that its sole selected open issue
+  has the retained immutable issue id. Otherwise do not invoke it. Reread that
+  exact issue after it returns. A zero exit code,
+  `SubagentStop` or an `agent_id` does not prove successful closure.
 - For `EnterWorktree`, prefer a native Worktree task or Handoff when the current
   Codex surface supports it. A running local session cannot change its sandbox
   root: the explicit `hooks/worktree/create.sh` adapter only creates and records
@@ -41,8 +48,9 @@ skill uses Claude-specific nouns, translate them to Codex as follows:
   `{"worktree_path":"...","confirmed":true}` to
   `bash ~/.codex/hooks/worktree/remove.sh`; it only removes clean,
   harness-created linked worktrees.
-- `AskUserQuestion` means asking a concise blocking question through the current
-  Codex surface. `PlanExit` means returning the reviewed plan to the user.
+- `AskUserQuestion` means asking a concise question only for missing
+  authorization, an unavailable requirement or a genuine ownership conflict.
+  Do not introduce a planning gate through a compatibility translation.
 - A manual Claude `/compact` instruction means the corresponding Codex compact
   action; never pretend a slash command ran when the current surface cannot run
   it.

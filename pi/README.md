@@ -11,15 +11,16 @@ child-process behavior): `tests/fixtures/pi-harness/raw/`.
 
 ## Layout
 
-| Repo path                         | Deployed to                                | Mechanism                                      |
-| --------------------------------- | ------------------------------------------ | ---------------------------------------------- |
-| `pi/SYSTEM.md`                    | `~/.pi/agent/SYSTEM.md`                    | dotfiles file symlink                          |
-| `pi/extensions/pi-harness`        | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink                     |
-| `pi/extensions/hearth-tools`      | `~/.pi/agent/extensions/hearth-tools`      | dotfiles directory symlink                     |
-| `pi/extensions/codex-web`         | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink                     |
-| `pi/themes/transparent-dark.json` | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink                          |
-| `claude/.claude/skills`           | `~/.agents/skills`                         | existing shared mapping                        |
-| `pi/skills`                       | `~/.pi/agent/skills`                       | selective symlink (6 forks + 2 pi-only skills) |
+| Repo path                           | Deployed to                                | Mechanism                                     |
+| ----------------------------------- | ------------------------------------------ | --------------------------------------------- |
+| `pi/SYSTEM.md`                      | `~/.pi/agent/SYSTEM.md`                    | dotfiles file symlink                         |
+| `pi/extensions/pi-harness`          | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink                    |
+| `pi/extensions/hearth-tools`        | `~/.pi/agent/extensions/hearth-tools`      | dotfiles directory symlink                    |
+| `pi/extensions/codex-web`           | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink                    |
+| `pi/themes/transparent-dark.json`   | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink                         |
+| `claude/.claude/skills`             | `~/.agents/skills`                         | existing shared mapping                       |
+| `pi/skills`                         | `~/.pi/agent/skills`                       | selective symlink (4 forks + 1 pi-only skill) |
+| `claude/.claude/skills/engineering` | `~/.pi/agent/skills/engineering`           | shared skill child link                       |
 
 ## Install
 
@@ -164,8 +165,8 @@ model metadata, and a model-visible isolation attestation. See
 [`CODEX_PERMISSION_JUDGE.md`](./CODEX_PERMISSION_JUDGE.md) for setup, threat
 boundary, upgrade procedure, and live qualification.
 
-`trustedRoots` gates every feature that executes repository-defined commands
-(formatter, lint/typecheck/test) — fail-closed, symlink-resolved. When an
+`trustedRoots` gates repository-defined command hooks and project-memory access
+where applicable — fail-closed, symlink-resolved. When an
 interactive parent pi starts in an untrusted Git repository, the harness asks
 once per process whether to trust its canonical top-level directory. It uses
 the same Git common-directory identity rules as project memory, so a distinct
@@ -614,7 +615,7 @@ typebox baseline + acceptance/rejection through pi's real `validateToolArguments
 | ------------------------------------ | ---------------------------------------------------------------------------- |
 | PreToolUse (Bash matcher)            | `tool_call` via hook-bridge                                                  |
 | PreToolUse (Workflow matcher)        | `tool_call` — plan serialized into `script` so codex_stage_guard can grep it |
-| PostToolUse (Write\|Edit\|MultiEdit) | `tool_result` via hook-bridge (trust-gated)                                  |
+| PostToolUse (Write\|Edit\|MultiEdit) | Generic trust-gated bridge support; no default per-edit quality commands     |
 | UserPromptSubmit                     | `before_agent_start` message injection                                       |
 | SessionStart / Stop                  | `session_start` / `agent_settled`                                            |
 | Task tool (subagents)                | `subagent` tool (single / parallel / chain)                                  |
@@ -722,7 +723,10 @@ hook is advisory):
   default; remaining tasks queue in the shared cross-invocation pool.
   `childRuns.maxConcurrent` in `pi-harness.local.json` can tune that global
   process limit from 1 through 64 for the machine.
-- Parallel `codex-runner` tasks must declare disjoint `writeScope`s.
+- Parallel `codex-runner` tasks must declare disjoint `writeScope`s. The wrapper
+  permits one write-mode process per Git worktree; serialize same-checkout
+  runners or use distinct worktrees for parallel writes. `--dir` sets cwd,
+  not filesystem confinement.
 - Managed Codex agents invoke `codex-stage.sh` directly through
   `bash_escalated`. Pi validates only the trusted agent's declared mode and the
   literal shell envelope, then delegates execution safety to the wrapper and
@@ -733,13 +737,27 @@ hook is advisory):
 
 Templates: `pi/skills/start-work/references/multi-model-workflows.md`.
 
-## Skills (4 forks + 1 pi-only skill)
+## Skills (4 forks + 1 pi-only skill + shared engineering)
 
 `start-work` / `write-session` / `restoring-session` / `smart-compact` are
 forked into `pi/skills/` with pi vocabulary (worktree_create / task_completed /
 subagent / workflow tools instead of Claude hooks and Task tools). The tracked
 Pi settings exclude `~/.agents/skills`, leaving shared Claude/Codex skills
-unchanged and outside Pi's discovery.
+unchanged and outside Pi's discovery. The portable `engineering` skill is the
+explicit exception: its own child link exposes the same source used by Claude
+and Codex without enabling discovery of all shared skills.
+
+`engineering` routes investigations, builds, measurements and verification to
+on-demand references adapted from pstack. It reuses existing lifecycle and
+memory tools rather than adding another orchestrator. Invoke it with
+`/skill:engineering`, or let its description match relevant engineering work.
+See [the comparison and adoption record](./PSTACK_AUDIT.md).
+
+Per-edit whole-project formatting and lexical type-safety hooks are retired.
+Format owned files after a coherent unit, then run the relevant behavioral
+checks and repository lint/compiler gates explicitly. No replacement hook
+silently mutates files. Permission preflight, sandbox, trust and lifecycle
+protections remain active.
 
 `project-memory` is a pi-only durable-knowledge workflow. It requires
 recall-before-put, keeps already represented content as a no-op, restricts

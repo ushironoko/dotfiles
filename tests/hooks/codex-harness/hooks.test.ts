@@ -80,7 +80,18 @@ describe("Codex hooks configuration", () => {
       Object.keys(config.hooks).every((event) => supportedEvents.has(event)),
     ).toBe(true);
     expect(config.hooks.SubagentStop).toBeUndefined();
-    expect(config.hooks.SessionStart).toBeUndefined();
+    expect(config.hooks.SessionStart).toEqual([
+      {
+        hooks: [
+          {
+            type: "command",
+            command:
+              "/bin/sh -c 'rex __internal session-start --agent codex 2>/dev/null || true'",
+            timeout: 5,
+          },
+        ],
+      },
+    ]);
     expect(config.hooks.Stop).toEqual([
       {
         hooks: [
@@ -121,6 +132,7 @@ describe("Codex harness deployment", () => {
         expected: [
           "create-pr",
           "empirical-prompt-tuning",
+          "engineering",
           "html-to-svg",
           "octorus",
           "output-learn",
@@ -183,158 +195,6 @@ describe("PreToolUse policies", () => {
       hookSpecificOutput: { permissionDecision: string };
     };
     expect(output.hookSpecificOutput.permissionDecision).toBe("deny");
-  });
-});
-
-describe("PostToolUse adapters", () => {
-  const tempDirectories: string[] = [];
-
-  afterEach(async () => {
-    await Promise.all(tempDirectories.splice(0).map(cleanupTestDirectory));
-  });
-
-  test("reports unsafe syntax only from added TypeScript lines", async () => {
-    const result = await runHook("post_tool_use/type_safety_check.sh", {
-      tool_name: "apply_patch",
-      tool_input: {
-        command: [
-          "*** Begin Patch",
-          "*** Update File: src/example.ts",
-          "@@",
-          "-const value = source;",
-          "+const value = source as any;",
-          "*** End Patch",
-        ].join("\n"),
-      },
-    });
-
-    expect(result.exitCode).toBe(0);
-    const output = JSON.parse(result.stdout) as {
-      decision: string;
-      reason: string;
-    };
-    expect(output.decision).toBe("block");
-    expect(output.reason).toContain("src/example.ts");
-    expect(output.reason).toContain("as any");
-  });
-
-  test("ignores unsafe syntax removed by a patch", async () => {
-    const result = await runHook("post_tool_use/type_safety_check.sh", {
-      tool_name: "apply_patch",
-      tool_input: {
-        command: [
-          "*** Begin Patch",
-          "*** Update File: src/example.ts",
-          "@@",
-          "-const value = source as any;",
-          "+const value = source satisfies Value;",
-          "*** End Patch",
-        ].join("\n"),
-      },
-    });
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe("");
-  });
-
-  test("runs the project format script for TypeScript patches", async () => {
-    const directory = await setupTestDirectory("codex-coding-cycle");
-    tempDirectories.push(directory);
-    await fs.writeFile(
-      join(directory, "package.json"),
-      JSON.stringify({ scripts: { format: "touch format-ran" } }),
-    );
-    const configPath = join(directory, "config.toml");
-    await fs.writeFile(
-      configPath,
-      `[projects.${JSON.stringify(directory)}]\ntrust_level = "trusted"\n`,
-    );
-
-    const result = await runHook(
-      "post_tool_use/coding_cycle.sh",
-      {
-        cwd: directory,
-        tool_name: "apply_patch",
-        tool_input: {
-          command: [
-            "*** Begin Patch",
-            "*** Update File: src/example.ts",
-            "*** End Patch",
-          ].join("\n"),
-        },
-      },
-      directory,
-      { CODEX_CONFIG_PATH: configPath },
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe("");
-    expect(await Bun.file(join(directory, "format-ran")).exists()).toBe(true);
-  });
-
-  test("never runs project scripts when project trust is unavailable", async () => {
-    const directory = await setupTestDirectory("codex-coding-cycle-untrusted");
-    tempDirectories.push(directory);
-    await fs.writeFile(
-      join(directory, "package.json"),
-      JSON.stringify({ scripts: { format: "touch format-ran" } }),
-    );
-
-    const result = await runHook(
-      "post_tool_use/coding_cycle.sh",
-      {
-        cwd: directory,
-        tool_name: "apply_patch",
-        tool_input: {
-          command: [
-            "*** Begin Patch",
-            "*** Update File: src/example.ts",
-            "*** End Patch",
-          ].join("\n"),
-        },
-      },
-      directory,
-      { CODEX_CONFIG_PATH: join(directory, "missing-config.toml") },
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(await Bun.file(join(directory, "format-ran")).exists()).toBe(false);
-  });
-
-  test("a trusted subdirectory cannot authorize an untrusted parent script", async () => {
-    const directory = await setupTestDirectory("codex-coding-cycle-parent");
-    const nested = join(directory, "trusted-child");
-    const configPath = join(directory, "config.toml");
-    tempDirectories.push(directory);
-    await fs.mkdir(nested);
-    await fs.writeFile(
-      join(directory, "package.json"),
-      JSON.stringify({ scripts: { format: "touch format-ran" } }),
-    );
-    await fs.writeFile(
-      configPath,
-      `[projects.${JSON.stringify(nested)}]\ntrust_level = "trusted"\n`,
-    );
-
-    const result = await runHook(
-      "post_tool_use/coding_cycle.sh",
-      {
-        cwd: nested,
-        tool_name: "apply_patch",
-        tool_input: {
-          command: [
-            "*** Begin Patch",
-            "*** Update File: src/example.ts",
-            "*** End Patch",
-          ].join("\n"),
-        },
-      },
-      nested,
-      { CODEX_CONFIG_PATH: configPath },
-    );
-
-    expect(result.exitCode).toBe(0);
-    expect(await Bun.file(join(directory, "format-ran")).exists()).toBe(false);
   });
 });
 
