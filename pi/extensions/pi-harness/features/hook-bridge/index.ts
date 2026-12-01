@@ -204,10 +204,6 @@ export default function setupHookBridge(
     };
     const additions: string[] = [];
 
-    // Trust must hold for BOTH the session cwd and the edited file's own
-    // location: hooks like coding_cycle discover package.json upward from
-    // the target file, so a write into an untrusted directory from a
-    // trusted cwd would otherwise execute that directory's scripts.
     const targetPath = readTargetFilePath(invocation.toolInput, cwd);
     const trusted =
       isTrustedRoot(cwd, config.trust) &&

@@ -76,6 +76,24 @@ const makeSpec = (
   ...options,
 });
 
+const makeFeedbackHook = async (directory: string): Promise<BridgeHookSpec> => {
+  const script = join(directory, "feedback.sh");
+  await fs.writeFile(
+    script,
+    [
+      "#!/usr/bin/env bash",
+      "cat >/dev/null",
+      "touch result-hook-ran",
+      `printf '%s' '{"decision":"block","reason":"Review this edit","systemMessage":"Edit review requested"}'`,
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return makeSpec("feedback", "tool_result", script, {
+    matcher: /^Write$/,
+    requiresTrust: true,
+  });
+};
+
 afterEach(async () => {
   await Promise.all(tempDirectories.splice(0).map(cleanupTestDirectory));
 });
@@ -584,107 +602,65 @@ describe("pi-harness hook bridge", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
-  test("trust-gates coding_cycle and runs it safely in a trusted project", async () => {
-    const directory = await makeTempDirectory("pi-hook-coding-cycle");
+  test("default bridge edits skip formatting and lexical feedback in a trusted project", async () => {
+    const directory = await makeTempDirectory("pi-hook-edit-project", [".git"]);
+    const home = await makeTempDirectory("pi-hook-edit-home", [
+      ".claude/hooks/post_tool_use",
+    ]);
+    const config = makeConfig(home, [directory]);
     const filePath = join(directory, "file.ts");
-    const marker = join(directory, "format-ran.txt");
-    const writeFormatScript = (fail: boolean) =>
-      fs.writeFile(
-        join(directory, "package.json"),
-        JSON.stringify({
-          scripts: {
-            format: fail
-              ? String.raw`printf 'failure\n' >> format-ran.txt; exit 1`
-              : String.raw`printf 'success\n' >> format-ran.txt; printf 'const x = 1;\n' > file.ts`,
-          },
-        }),
-      );
-    await fs.writeFile(filePath, "const x=1\n");
-    await writeFormatScript(false);
-    const init = Bun.spawn(["git", "init", "-q", directory], {
-      stdout: "ignore",
-      stderr: "pipe",
-    });
-    expect(await init.exited).toBe(0);
-    const registry = [
-      makeSpec(
-        "coding-cycle",
-        "tool_result",
-        join(HOOKS, "post_tool_use/coding_cycle.sh"),
-        { matcher: /^(Write|Edit|MultiEdit)$/, requiresTrust: true },
-      ),
-    ];
-    const untrustedPi = createFakePi({ cwd: directory });
-    const trustedPi = createFakePi({ cwd: directory });
-    setupHookBridge(untrustedPi, makeConfig(directory), {
-      cwd: directory,
-      registry,
-    });
-    setupHookBridge(trustedPi, makeConfig(directory, [directory]), {
-      cwd: directory,
-      registry,
-    });
-    const event: ToolResultEvent & {
-      content: { type: string; text: string }[];
-    } = {
+    const oldText = 'const message = "before"';
+    const newText = 'const message = "as any"';
+    await fs.writeFile(filePath, newText);
+    await fs.writeFile(
+      join(directory, "package.json"),
+      JSON.stringify({ scripts: { format: "touch format-ran.txt" } }),
+    );
+    await fs.writeFile(
+      join(config.paths.claudeHooksDir, "post_tool_use/coding_cycle.sh"),
+      [
+        "#!/usr/bin/env bash",
+        "cat >/dev/null",
+        "bun run format >/dev/null",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    await fs.writeFile(
+      join(config.paths.claudeHooksDir, "post_tool_use/type_safety_check.sh"),
+      [
+        "#!/usr/bin/env bash",
+        'if grep -F "as any" >/dev/null; then',
+        `  printf '%s' '{"decision":"block","reason":"Found as any","systemMessage":"Lexical type check"}'`,
+        "fi",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const pi = createFakePi({ cwd: directory });
+    setupHookBridge(pi, config);
+
+    const result = await pi.emitToolResult({
       type: "tool_result",
-      toolName: "write",
-      toolCallId: "coding-cycle-success",
-      input: { path: filePath, content: "const x=1\n" },
-      content: [{ type: "text", text: "written" }],
+      toolName: "edit",
+      toolCallId: "default-edit",
+      input: { path: filePath, edits: [{ oldText, newText }] },
+      content: [{ type: "text", text: "edited" }],
       isError: false,
-    };
-    try {
-      expect(await untrustedPi.emitToolResult(event)).toBeUndefined();
-      expect(existsSync(marker)).toBe(false);
-      expect(await fs.readFile(filePath, "utf8")).toBe("const x=1\n");
-      expect(untrustedPi.notifications).toEqual([]);
+    });
 
-      expect(await trustedPi.emitToolResult(event)).toBeUndefined();
-      expect(await fs.readFile(marker, "utf8")).toBe("success\n");
-      expect(await fs.readFile(filePath, "utf8")).toBe("const x = 1;\n");
-      expect(trustedPi.notifications).toEqual([]);
-
-      await writeFormatScript(true);
-      const failed = await trustedPi.emitToolResult({
-        ...event,
-        toolCallId: "coding-cycle-failure",
-      });
-      expect(await fs.readFile(marker, "utf8")).toBe("success\nfailure\n");
-      expect(failed?.content?.slice(0, event.content.length)).toEqual(
-        event.content,
-      );
-      expect(failed?.content).toContainEqual({
-        type: "text",
-        text: "編集後の `bun run format` が失敗しました。formatterのエラーを確認し、修正後に再実行してください。",
-      });
-      expect(trustedPi.notifications).toContainEqual({
-        message: "PostToolUse coding cycle: formatter failed",
-        level: "info",
-      });
-      expect(await fs.readFile(filePath, "utf8")).toBe("const x = 1;\n");
-
-      await fs.rm(marker);
-      expect(
-        await untrustedPi.emitToolResult({
-          ...event,
-          toolCallId: "coding-cycle-untrusted-failure",
-        }),
-      ).toBeUndefined();
-      expect(existsSync(marker)).toBe(false);
-      expect(await fs.readFile(filePath, "utf8")).toBe("const x = 1;\n");
-    } finally {
-      await Promise.all([
-        untrustedPi.emitSessionShutdown(),
-        trustedPi.emitSessionShutdown(),
-      ]);
-    }
+    expect({
+      formatRan: existsSync(join(directory, "format-ran.txt")),
+      result,
+      notifications: pi.notifications,
+    }).toEqual({ formatRan: false, result: undefined, notifications: [] });
+    expect(await fs.readFile(filePath, "utf8")).toBe(newText);
   });
 
-  test("appends type_safety_check feedback to the original result", async () => {
-    const directory = await makeTempDirectory("pi-hook-type-safety");
+  test("appends hook feedback to the original result", async () => {
+    const directory = await makeTempDirectory("pi-hook-result-feedback");
     const filePath = join(directory, "file.ts");
-    await fs.writeFile(filePath, "const x = 1\n");
+    const source = "const x = 1\n";
+    await fs.writeFile(filePath, source);
     const originalContent = [
       { type: "text", text: "written" },
       { type: "image", source: "preserved" },
@@ -692,85 +668,73 @@ describe("pi-harness hook bridge", () => {
 
     const pi = createFakePi({ cwd: directory });
     setupHookBridge(pi, makeConfig(directory, [directory]), {
-      cwd: directory,
-      registry: [
-        makeSpec(
-          "type-safety-check",
-          "tool_result",
-          join(HOOKS, "post_tool_use/type_safety_check.sh"),
-          { matcher: /^(Write|Edit|MultiEdit)$/, requiresTrust: true },
-        ),
-      ],
+      registry: [await makeFeedbackHook(directory)],
     });
 
     const patch = await pi.emitToolResult({
       type: "tool_result",
       toolName: "write",
       toolCallId: "t1",
-      input: {
-        path: filePath,
-        content: ["const x:", "any = 1"].join(" "),
-      },
+      input: { path: filePath, content: source },
       content: originalContent,
       isError: false,
     });
 
-    expect(patch?.content?.slice(0, originalContent.length)).toEqual(
-      originalContent,
-    );
-    expect(
-      patch?.content?.some(
-        (block) =>
-          block.type === "text" &&
-          typeof block.text === "string" &&
-          block.text.includes("型安全性"),
-      ),
-    ).toBe(true);
-    expect(
-      pi.notifications.some(({ message }) => message.includes("型安全性")),
-    ).toBe(true);
+    expect(patch?.content).toEqual([
+      ...originalContent,
+      { type: "text", text: "Review this edit" },
+    ]);
+    expect(pi.notifications).toEqual([
+      { message: "Edit review requested", level: "info" },
+    ]);
   });
 
-  test("skips trusted-only hooks when the TARGET FILE lives outside trusted roots", async () => {
-    // Critical review finding: trust must hold for the edited file's own
-    // location, not just the session cwd — otherwise a write into an
-    // untrusted directory executes that directory's repo-defined scripts.
+  test("skips trusted-only hooks when the target file lives outside trusted roots", async () => {
     const trustedCwd = await makeTempDirectory("pi-hook-trusted-cwd");
     const untrustedTarget = await makeTempDirectory("pi-hook-untrusted-target");
-    const filePath = join(untrustedTarget, "file.ts");
-    await fs.writeFile(filePath, "const x = 1\n");
+    const trustedFile = join(trustedCwd, "file.ts");
+    const untrustedFile = join(untrustedTarget, "file.ts");
+    const source = "const x = 1\n";
+    await Promise.all([
+      fs.writeFile(trustedFile, source),
+      fs.writeFile(untrustedFile, source),
+    ]);
 
     const pi = createFakePi({ cwd: trustedCwd });
     setupHookBridge(pi, makeConfig(trustedCwd, [trustedCwd]), {
-      cwd: trustedCwd,
-      registry: [
-        makeSpec(
-          "type-safety-check",
-          "tool_result",
-          join(HOOKS, "post_tool_use/type_safety_check.sh"),
-          { matcher: /^(Write|Edit|MultiEdit)$/, requiresTrust: true },
-        ),
-      ],
+      registry: [await makeFeedbackHook(trustedCwd)],
     });
 
-    const patch = await pi.emitToolResult({
+    const event: ToolResultEvent = {
       type: "tool_result",
       toolName: "write",
-      toolCallId: "t1",
-      input: { path: filePath, content: ["const x:", "any = 1"].join(" ") },
+      toolCallId: "untrusted-target",
+      input: { path: untrustedFile, content: source },
       content: [{ type: "text", text: "written" }],
       isError: false,
-    });
+    };
+    const marker = join(trustedCwd, "result-hook-ran");
+    expect(await pi.emitToolResult(event)).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
+    expect(pi.notifications).toEqual([]);
 
-    // The same input produces a patch when the target is trusted (previous
-    // test); with an untrusted target the hook must not run at all.
-    expect(patch).toBeUndefined();
+    const patch = await pi.emitToolResult({
+      ...event,
+      toolCallId: "trusted-target",
+      input: { path: trustedFile, content: source },
+    });
+    expect(existsSync(marker)).toBe(true);
+    expect(patch?.content).toContainEqual({
+      type: "text",
+      text: "Review this edit",
+    });
   });
 
   test("child profile keeps tool_call hooks but drops tool_result hooks", async () => {
     const directory = await makeTempDirectory("pi-hook-child");
     const filePath = join(directory, "file.ts");
-    await fs.writeFile(filePath, "const x = 1\n");
+    const source = "const x = 1\n";
+    await fs.writeFile(filePath, source);
     await fs.writeFile(
       join(directory, "package.json"),
       JSON.stringify({ scripts: { format: "prettier --write ." } }),
@@ -786,17 +750,10 @@ describe("pi-harness hook bridge", () => {
           join(HOOKS, "pre_tool_use/npm_script_preference.sh"),
           { matcher: /^Bash$/ },
         ),
-        makeSpec(
-          "type-safety-check",
-          "tool_result",
-          join(HOOKS, "post_tool_use/type_safety_check.sh"),
-          { matcher: /^(Write|Edit|MultiEdit)$/, requiresTrust: true },
-        ),
+        await makeFeedbackHook(directory),
       ],
     });
 
-    // Deny-side hook still fires in a child: npx with an equivalent script
-    // gets blocked by npm_script_preference.
     const blocked = await pi.emitToolCall({
       type: "tool_call",
       toolName: "bash",
@@ -804,17 +761,18 @@ describe("pi-harness hook bridge", () => {
       input: { command: "npx prettier --write ." },
     });
     expect(blocked?.block).toBe(true);
+    const preflightNotifications = [...pi.notifications];
 
-    // Post-tool hook must NOT run in a child even though everything is
-    // trusted — same input that patches in the parent profile.
     const patch = await pi.emitToolResult({
       type: "tool_result",
       toolName: "write",
       toolCallId: "t2",
-      input: { path: filePath, content: ["const x:", "any = 1"].join(" ") },
+      input: { path: filePath, content: source },
       content: [{ type: "text", text: "written" }],
       isError: false,
     });
     expect(patch).toBeUndefined();
+    expect(existsSync(join(directory, "result-hook-ran"))).toBe(false);
+    expect(pi.notifications).toEqual(preflightNotifications);
   });
 });

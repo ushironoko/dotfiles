@@ -12,11 +12,10 @@ shapes:
    with different approaches, each in an engine-provisioned isolated worktree;
    each diff is reviewed and the parent agent judges. An optional Claude PoC
    is +α.
-3. **Parallel codex-runner writes** — several `codex-runner` tasks each perform
-   a write task in a directory you place them in (the main checkout or a
-   subdirectory), with engine-validated disjoint `writeScope`s; the aggregate
-   diff is then reviewed. Use this when the work is a set of independent edits
-   rather than competing whole-spec PoCs.
+3. **Scoped codex-runner writes** — tasks write to assigned directories with
+   declared scopes. Serialize tasks in one Git worktree; use distinct worktrees
+   and engine-validated disjoint `writeScope`s for parallel execution. Review
+   the resulting diffs after all writers finish.
 
 ## Plan shape
 
@@ -108,18 +107,14 @@ validator:
   `-m` — `~/.codex/config.toml` owns model selection).
 - Reviewer `prompt` commands in non-interactive children must match the
   deterministic permission contract:
-  - For a short literal prompt, use
-    `printf '%s' '<instruction>' | ~/.claude/hooks/lib/codex-stage.sh prompt --timeout 600`
-    from the desired cwd, or add one properly shell-quoted literal
-    `--dir '/literal/absolute path'` argument.
-  - For a large prompt or artifact, first use the explicitly allowed
-    `bun -e`/`node:fs/promises` `mkdtemp` command from `codex-reviewer.md` to
-    allocate an exclusive mode-`0700` `/tmp/codex-reviewer-*` directory. Paste
-    the printed path literally (never through shell expansion), use the `write`
-    tool to create its `prompt.md`, and pipe only the short literal instruction
-    `Read /tmp/.../prompt.md completely and follow it exactly.` through the same
-    command. Clean up the private directory afterward with the documented
-    literal-path `bun -e` removal command.
+  - For every prompt, short or large, follow `codex-reviewer.md`: allocate an
+    exclusive mode-`0600` file directly in the controlled temporary root using
+    its documented `bun -e` command. Paste the printed path literally into the
+    write tool, then submit only `Read /PRINTED_PRIVATE_PROMPT_FILE completely
+and follow it exactly.` through the documented pipeline and
+    `bash_escalated`. Use one literal `--dir '/absolute path'` if required.
+    Remove the private file afterward using the documented literal-path cleanup.
+    Do not use a nested directory or hard-coded `/tmp` path.
   - Never use a heredoc, here-string, input redirection, `--dir "$PWD"`, a
     shell variable, or command substitution. Do not replace the wrapper with a
     direct `codex` fallback.
@@ -132,12 +127,12 @@ validator:
 - The wrapper refuses (exit 14) to run `poc` against anything
   but an isolated worktree — the engine's worktree provisioning satisfies
   this; never try to point a `codex-poc` at the main checkout.
-- Nothing confines `codex-runner` writes to the `--dir` target. The engine validates that declared `writeScope`s are
-  disjoint, but the wrapper does not lock the tree — keep each task prompt
-  explicit about touching only its own scope. Changes stay uncommitted; never
-  auto-commit or merge. The wrapper's post-run summary is repo-wide, so under
-  parallel same-checkout runs only the aggregate review is authoritative
-  (per-runner diffstats overlap).
+- Nothing confines `codex-runner` writes to the `--dir` target. The engine checks
+  declared `writeScope` overlap; it is not filesystem confinement. The wrapper
+  permits one write-mode process per Git worktree, refusing concurrent writers
+  with exit 16. Subdirectories share the lock. Serialize same-checkout runners
+  or use separate worktrees for parallel execution. Keep prompts scoped and
+  changes uncommitted; review the aggregate diff after all writers finish.
 - Never auto-merge a PoC diff; it stays in its worktree for a human decision.
 - Degrade gracefully on rate limits: the wrapper retries rate-limited runs
   with backoff (`--retry`, default 1) and exits 15 when exhausted. The engine
@@ -180,11 +175,11 @@ substitute `$PWD`, a shell variable, or `$(...)`.
         },
         {
           "agentType": "codex-reviewer",
-          "task": "Review the uncommitted changes in <REPO> for CORRECTNESS BUGS only. Run codex in prompt mode: printf '%s' 'Read the uncommitted diff (git diff) in this repository and report ONLY correctness bugs — logic errors, missing cases, broken invariants, off-by-one — each with file:line.' | ~/.claude/hooks/lib/codex-stage.sh prompt --dir '<REPO>' --timeout 600 (Bash timeout 600000 ms). Label the report reviewer=codex:correctness."
+          "task": "Review the uncommitted changes in <REPO> for CORRECTNESS BUGS only. Use your agent's private prompt-file procedure and bash_escalated to invoke codex-stage.sh prompt with literal --dir '<REPO>' and --timeout 600. Ask Codex to read git diff and report logic errors, missing cases and broken invariants with file:line; no edits. Label the report reviewer=codex:correctness."
         },
         {
           "agentType": "codex-reviewer",
-          "task": "Review the uncommitted changes in <REPO> for CONVENTION VIOLATIONS and risky patterns only. Run codex in prompt mode: printf '%s' 'Read the uncommitted diff (git diff) in this repository and report ONLY convention violations and risky patterns, each with file:line.' | ~/.claude/hooks/lib/codex-stage.sh prompt --dir '<REPO>' --timeout 600 (Bash timeout 600000 ms). Label the report reviewer=codex:conventions."
+          "task": "Review the uncommitted changes in <REPO> for CONVENTION VIOLATIONS and risky patterns only. Use your agent's private prompt-file procedure and bash_escalated to invoke codex-stage.sh prompt with literal --dir '<REPO>' and --timeout 600. Ask Codex to read git diff and report only relevant risky patterns with file:line; no edits. Label the report reviewer=codex:conventions."
         }
       ]
     }
@@ -276,28 +271,33 @@ task with `"isolation": "worktree"` — the codex PoCs remain the mandatory
 baseline. A Claude review of a codex PoC is likewise a discretionary +α in the
 review stage (cross-model coverage).
 
-## Template C: parallel codex-runner writes
+## Template C: sequential same-checkout codex-runner writes
 
-Independent write tasks in the SAME checkout; you place each runner (`cwd`)
-and declare its `writeScope`. With two or more runners in one stage, every
-runner must declare `writeScope`, all in one path style (here: all relative),
-pairwise non-overlapping — the engine rejects the plan otherwise. Replace
-`<REPO>` with the absolute path to the repo or worktree the runners write
-into.
+The wrapper locks the Git worktree, not the selected subdirectory. Separate
+single stages avoid exit 16 while retaining explicit scopes. For actual
+parallel writes, first provision distinct worktrees and use disjoint absolute
+`writeScope` paths. A runner does not require worktree isolation, but the
+wrapper does not permit concurrent write modes in the same worktree.
 
 ```json
 {
   "stages": [
     {
-      "mode": "fanout",
-      "name": "write",
+      "mode": "single",
+      "name": "write-a",
       "tasks": [
         {
           "agentType": "codex-runner",
           "cwd": "<REPO>/packages/a",
           "writeScope": ["packages/a"],
           "task": "Delegate this write task to codex, scoped to <REPO>/packages/a (--dir). Touch ONLY files under packages/a; do not write outside it. Spec: <what to create/modify under packages/a, and how to verify>. Run: ~/.claude/hooks/lib/codex-stage.sh run --dir '<REPO>/packages/a' --timeout 600 (task on stdin; Bash timeout 600000 ms). Report codex's summary, git diff --stat, and status (complete or incomplete)."
-        },
+        }
+      ]
+    },
+    {
+      "mode": "single",
+      "name": "write-b",
+      "tasks": [
         {
           "agentType": "codex-runner",
           "cwd": "<REPO>/packages/b",
@@ -312,7 +312,7 @@ into.
       "tasks": [
         {
           "agentType": "codex-reviewer",
-          "task": "Review the aggregate uncommitted changes in <REPO>. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir '<REPO>' (Bash timeout 600000 ms). This aggregate review is the authoritative view of the parallel writes (per-runner diffstats overlap). Report findings with severity and file:line."
+          "task": "Review the aggregate uncommitted changes in <REPO>. Run: ~/.claude/hooks/lib/codex-stage.sh review --uncommitted --dir '<REPO>' (Bash timeout 600000 ms). Review after both scoped writes have finished. Report findings with severity and file:line."
         }
       ]
     }
@@ -320,31 +320,27 @@ into.
 }
 ```
 
-Stages are barriers, so the review stage starts only after ALL writes finished
-— exactly what an aggregate review needs. Point each runner's `cwd` / `--dir`
-at its own subdirectory when possible: that confinement is
-codex-sandbox-enforced (writable root = the `--dir` target). Nothing is
-committed — you decide what to keep from the aggregate diff.
+Stages are barriers: each write finishes before the next, then review sees the
+aggregate diff. The `--dir` argument sets cwd, not a sandbox: the wrapper uses
+full access. Prompts and declared scopes do not enforce filesystem confinement.
+Nothing is committed; the parent decides what to keep.
 
 ## Wrapper quick reference
 
 Permission-safe reviewer prompt input:
 
 ```bash
-# Desired cwd is already active: omit --dir so both pipeline segments are explicit allows.
-printf '%s' 'Review the uncommitted diff for correctness bugs only.' |
+printf '%s' 'Read /PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly.' |
   ~/.claude/hooks/lib/codex-stage.sh prompt --timeout 600
 
-# A different cwd: replace the example with one shell-quoted literal absolute path.
-printf '%s' 'Review the uncommitted diff for correctness bugs only.' |
+printf '%s' 'Read /PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly.' |
   ~/.claude/hooks/lib/codex-stage.sh prompt --dir '/literal/absolute path' --timeout 600
 ```
 
-For a large artifact, first allocate the private directory with the documented
-`mkdtemp` command, write its `prompt.md`, and change the literal instruction to
-`Read /tmp/codex-reviewer-a1B2C3/prompt.md completely and follow it exactly.`
-The `codex-reviewer` agent definition contains the matching literal-path cleanup
-command.
+For a large artifact, follow the current `codex-reviewer` agent definition:
+allocate one exclusive private file in the controlled temporary root, write it
+with the write tool, pass its concrete literal path, then remove that file.
+Do not substitute a nested directory or hard-coded `/tmp` path.
 
 ```bash
 ~/.claude/hooks/lib/codex-stage.sh review [--uncommitted | --base <branch> | --commit <sha>] --dir <abs> [--timeout <sec>]
@@ -358,5 +354,6 @@ defaults 1 / 30).
 
 Exit codes: 0 ok / 11 codex missing / 12 unauthenticated (`codex login`) /
 13 usage (also `run`'s non-git-work-tree target) / 14 not an isolated worktree
-(`poc`) / 15 rate limited (retryable) / 124 timed out. Any other non-zero code
+(`poc`) / 15 rate limited (retryable) / 16 concurrent worktree writer /
+17 forbidden HEAD movement / 124 timed out. Any other non-zero code
 is codex's own, passed through.

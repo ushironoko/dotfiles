@@ -309,9 +309,11 @@ single-model-family biases:
 - Write-capable fan-out that is NOT a quarantined PoC uses
   `agentType: 'codex-runner'` — it runs `codex-stage.sh run` (full access) from
   a directory you assign (the main checkout or a subdirectory), WITHOUT the
-  isolated-worktree requirement. Launch several in parallel, but partition their
-  write scope (distinct files/dirs) yourself — the wrapper does not lock the
-  tree, and changes stay uncommitted for your review. Use `codex-poc` instead
+  isolated-worktree requirement. Partition write scopes yourself. The wrapper
+  permits one write-mode process per Git worktree and refuses a concurrent
+  writer with exit 16; subdirectories share that lock. Serialize runners in a
+  shared checkout or assign separate worktrees for parallel execution. Changes
+  stay uncommitted for your review. Use `codex-poc` instead
   when the diff must stay quarantined, `codex-reviewer` for read-only review.
 - Claude subagents are permitted ONLY as optional additions (+α) that you (the
   main Claude orchestrator) add at your own discretion — never as the mandatory

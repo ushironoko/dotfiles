@@ -26,6 +26,7 @@ const RETIRED_SKILLS = ["dig", "plan-review", "permission-audit-analysis"];
 const SHARED_SKILLS = [
   "create-pr",
   "empirical-prompt-tuning",
+  "engineering",
   "html-to-svg",
   "octorus",
   "output-learn",
@@ -37,14 +38,11 @@ const SHARED_SKILLS = [
 
 describe("maintained harness resources", () => {
   test("keeps Claude lifecycle adapters after retiring quality checks", () => {
-    expect(settings.hooks).not.toHaveProperty("SessionStart");
+    expect(settings.hooks.SessionStart[0]?.hooks[0]?.command).toBe(
+      "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'",
+    );
     expect(settings.hooks).not.toHaveProperty("Stop");
-    expect(
-      settings.hooks.PostToolUse[0]?.hooks.map(({ command }) => command),
-    ).toEqual([
-      "~/.claude/hooks/post_tool_use/coding_cycle.sh",
-      "~/.claude/hooks/post_tool_use/type_safety_check.sh",
-    ]);
+    expect(settings.hooks).not.toHaveProperty("PostToolUse");
     expect(settings.hooks.TaskCompleted[0]?.hooks[0]?.command).toBe(
       "~/.claude/hooks/task-completed/bit-issue-update.sh",
     );

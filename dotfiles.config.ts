@@ -7,10 +7,7 @@ const codexAgentFiles = [
 ] as const;
 
 const codexHookFiles = [
-  "lib/trusted_project.sh",
   "permission_request/asuku.sh",
-  "post_tool_use/coding_cycle.sh",
-  "post_tool_use/type_safety_check.sh",
   "pre_tool_use/bit_command_policy.sh",
   "pre_tool_use/npm_script_preference.sh",
   "stop/asuku_notification.sh",
@@ -23,6 +20,7 @@ const codexHookFiles = [
 const sharedAgentSkills = [
   "create-pr",
   "empirical-prompt-tuning",
+  "engineering",
   "html-to-svg",
   "octorus",
   "output-learn",
@@ -89,7 +87,6 @@ export default defineConfig({
       ],
       permissions: {
         "statusline.sh": "755",
-        "hooks/post_tool_use/coding_cycle.sh": "755",
       },
     },
     {
@@ -227,6 +224,11 @@ export default defineConfig({
       target: "~/.pi/agent/skills",
       type: "selective",
       include: [...piForkedSkills, ...piOnlySkills],
+    },
+    {
+      source: "./claude/.claude/skills/engineering",
+      target: "~/.pi/agent/skills/engineering",
+      type: "directory",
     },
     {
       source: "./config/git",
