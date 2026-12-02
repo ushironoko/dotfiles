@@ -16,7 +16,8 @@ the user in Japanese unless they request another language.
 - Pin exact dependency versions. Do not introduce ranges or `latest` unless the
   user explicitly requests them.
 - Do not commit, push, or create a pull request without the user's explicit
-  authorization.
+  authorization. The exception below waives only the separate confirmation of
+  the PR target, not authorization to create the PR.
 
 ## Claude-skill compatibility
 
@@ -89,11 +90,21 @@ is unavailable.
 
 Before `gh pr create`:
 
-1. Run `gh repo view --json nameWithOwner`.
-2. Determine whether the checkout is a fork and ensure the target is the user's
-   repository rather than an upstream repository.
-3. Show the repository and branch to the user and obtain explicit approval.
-4. For a fork, pass `-R <owner/repo>` explicitly.
+1. Check the checkout's Git remotes and resolve the intended base repository
+   and branch. Verify repository details and identify forks with
+   `gh repo view <host>/<owner>/<repo> --json nameWithOwner,isFork,defaultBranchRef`.
+   If the checkout is a fork, target the user's fork, not upstream.
+2. Skip separate target confirmation only when ownership of the verified base
+   repository is established for the authenticated `gh` account on that host:
+   - For a personally owned repository, the login from
+     `gh api --hostname <host> user --jq .login` must match the repository owner.
+   - For an organization-owned repository,
+     `gh api --hostname <host> user/memberships/orgs/<org>` must show
+     `state: active` and `role: admin` in the owning organization.
+   - Repository-level `ADMIN` access alone does not establish ownership.
+3. Otherwise, including when ownership cannot be verified, show the base
+   repository and branch to the user and obtain explicit approval.
+4. Pin the verified target with `-R <host>/<owner>/<repo> --base <branch>`.
 
 Never put private repository names, organization/client names, internal project
 details, or infrastructure identifiers in commit messages, PR descriptions, or

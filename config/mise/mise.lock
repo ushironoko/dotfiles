@@ -2,6 +2,66 @@
 
 lockfile_version = 2
 
+[[tools.agy]]
+version = "1.5.20"
+backend = "aqua:google-antigravity/antigravity-cli"
+specifiers = ["latest"]
+
+[tools.agy."platforms.linux-arm64"]
+checksum = "sha256:561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921580"
+
+[tools.agy."platforms.linux-arm64-musl"]
+checksum = "sha256:561694715657ff8d3e790fd723de0a5e8be624e95f8b839f171cbafdf334ab9b"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921580"
+
+[tools.agy."platforms.linux-x64"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921578"
+
+[tools.agy."platforms.linux-x64-baseline"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921578"
+
+[tools.agy."platforms.linux-x64-musl"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921578"
+
+[tools.agy."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:7a29d559fed896471a846e067023eee84e4bed60654f1dd0c9e00f70671565eb"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_linux_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921578"
+
+[tools.agy."platforms.macos-arm64"]
+checksum = "sha256:361b26b1425890022e53d38c8ad5744fe769ead87cc1ec81c722f2c8d1ee7d2e"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_mac_arm64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921808"
+
+[tools.agy."platforms.macos-x64"]
+checksum = "sha256:57f24d7068cf49f023759a3f930cd9aabc40e973b754d300d2a7191bbec1e13a"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_mac_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921583"
+
+[tools.agy."platforms.macos-x64-baseline"]
+checksum = "sha256:57f24d7068cf49f023759a3f930cd9aabc40e973b754d300d2a7191bbec1e13a"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_mac_x64.tar.gz"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921583"
+
+[tools.agy."platforms.windows-x64"]
+checksum = "sha256:a5980b15ee373157734f78b897a37e27e3868af4341a3ef97f247ec6185c9d5f"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_windows_x64.zip"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921815"
+
+[tools.agy."platforms.windows-x64-baseline"]
+checksum = "sha256:a5980b15ee373157734f78b897a37e27e3868af4341a3ef97f247ec6185c9d5f"
+url = "https://github.com/google-antigravity/antigravity-cli/releases/download/1.5.20/agy_cli_windows_x64.zip"
+url_api = "https://api.github.com/repos/google-antigravity/antigravity-cli/releases/assets/806921815"
+
 [[tools.bun]]
 version = "1.4.4"
 backend = "core:bun"

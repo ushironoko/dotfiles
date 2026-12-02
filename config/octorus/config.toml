@@ -18,6 +18,9 @@ request_changes = 'r'
 comment = 'c'
 suggestion = 's'
 
+[mouse]
+enabled = false
+
 [shell]
 timeout_secs = 5
 
