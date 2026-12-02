@@ -105,19 +105,12 @@ validator:
 - All codex invocations go through `~/.claude/hooks/lib/codex-stage.sh`
   (auth preflight, portable timeout, `-c features.memories=false` so fan-outs skip the memory pipeline, never
   `-m` — `~/.codex/config.toml` owns model selection).
-- Reviewer `prompt` commands in non-interactive children must match the
-  deterministic permission contract:
-  - For every prompt, short or large, follow `codex-reviewer.md`: allocate an
-    exclusive mode-`0600` file directly in the controlled temporary root using
-    its documented `bun -e` command. Paste the printed path literally into the
-    write tool, then submit only `Read /PRINTED_PRIVATE_PROMPT_FILE completely
-and follow it exactly.` through the documented pipeline and
-    `bash_escalated`. Use one literal `--dir '/absolute path'` if required.
-    Remove the private file afterward using the documented literal-path cleanup.
-    Do not use a nested directory or hard-coded `/tmp` path.
-  - Never use a heredoc, here-string, input redirection, `--dir "$PWD"`, a
-    shell variable, or command substitution. Do not replace the wrapper with a
-    direct `codex` fallback.
+- Reviewer `prompt` commands follow `codex-reviewer.md`: allocate an exclusive
+  mode-`0600` file in the controlled temporary root, write the prompt there,
+  pass only the literal path in the documented pipeline through `bash_escalated`,
+  and remove the file afterward. Each child's escalated call needs asuku
+  approval. If approval is denied or unavailable, do not retry via ordinary
+  Bash or invoke Codex directly.
 - For codex reviewer lens diversity use `prompt` mode (a focused prompt on
   stdin); `review` mode is a single holistic diff pass and takes no focus, so
   use it at most once per fan-out stage.
@@ -342,7 +335,7 @@ Nothing is committed; the parent decides what to keep.
 
 ## Wrapper quick reference
 
-Permission-safe reviewer prompt input:
+Reviewer prompt input for `bash_escalated`:
 
 ```bash
 printf '%s' 'Read /PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly.' |

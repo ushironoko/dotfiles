@@ -23,12 +23,6 @@ export interface PermissionBlockerOptions {
   readonly writePermissionSignal?: (text: string) => void;
 }
 
-/**
- * Create the one permission-block path shared by policy and bridge handlers.
- * In a child, capture and consume the per-spawn authenticator during setup so
- * tools and grandchildren cannot inherit it. Every later block then emits the
- * same authenticated diagnostic frame without changing the tool-visible reason.
- */
 export const createPermissionBlocker = (
   isChild: boolean,
   options: PermissionBlockerOptions = {},

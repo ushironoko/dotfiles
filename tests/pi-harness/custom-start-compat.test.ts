@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessConfig } from "../../pi/extensions/pi-harness/config";
 import setupHookBridge from "../../pi/extensions/pi-harness/features/hook-bridge";
-import setupPermissionPolicy from "../../pi/extensions/pi-harness/features/permission-policy";
-import { resolveActiveSkillBashAllows } from "../../pi/extensions/pi-harness/features/permission-policy/skill-allow";
 import { resolvePaths } from "../../pi/extensions/pi-harness/lib/paths";
-import type { BeforeAgentStartEvent } from "../../pi/extensions/pi-harness/lib/pi-like";
 import { createFakePi } from "./fake-pi";
 
 const temporaryDirectories: string[] = [];
@@ -76,72 +73,5 @@ describe("custom-message agent starts", () => {
     });
     expect(custom).toBeUndefined();
     expect(await readFile(`${script}.calls`, "utf8")).toBe("invoked");
-  });
-
-  test("clears active user skill grants before a custom-message run", async () => {
-    const directory = await makeDirectory();
-    const filePath = join(directory, "SKILL.md");
-    const body = "Push the reviewed branch.";
-    await writeFile(
-      filePath,
-      `---\nname: safe-release\ndescription: test skill\nallowed-tools: Bash(git push *)\n---\n\n${body}\n`,
-    );
-    const prompt = `<skill name="safe-release" location="${filePath}">\nReferences are relative to ${directory}.\n\n${body}\n</skill>`;
-    const systemPromptOptions = {
-      skills: [
-        {
-          name: "safe-release",
-          description: "test skill",
-          filePath,
-          baseDir: directory,
-        },
-      ],
-    };
-    const pi = createFakePi({ cwd: directory, hasUI: false });
-    setupPermissionPolicy(pi, makeConfig(directory));
-    await pi.emitInput({
-      type: "input",
-      text: "/skill:safe-release",
-      source: "interactive",
-    });
-    await pi.emitBeforeAgentStart({
-      type: "before_agent_start",
-      messageType: "user",
-      prompt,
-      systemPromptOptions,
-    });
-    const messages = [
-      { role: "user", content: [{ type: "text", text: prompt }], timestamp: 1 },
-    ];
-    await pi.emitContext(messages);
-    const push = (toolCallId: string) => ({
-      type: "tool_call" as const,
-      toolName: "bash",
-      toolCallId,
-      input: { command: "git push origin reviewed" },
-    });
-    expect(await pi.emitToolCall(push("before-custom"))).toBeUndefined();
-
-    const event: BeforeAgentStartEvent = {
-      type: "before_agent_start",
-      messageType: "custom",
-      message: { customType: "internal", content: prompt, display: false },
-      systemPrompt: "base",
-      systemPromptOptions,
-    };
-    expect(await pi.emitBeforeAgentStartAggregate(event)).toEqual({
-      messages: [],
-      systemPrompt: "base",
-    });
-    expect(resolveActiveSkillBashAllows(event, "/skill:safe-release")).toEqual(
-      [],
-    );
-    expect(await pi.emitToolCall(push("after-custom"))).toMatchObject({
-      block: true,
-    });
-    await pi.emitContext(messages);
-    expect(await pi.emitToolCall(push("after-custom-context"))).toMatchObject({
-      block: true,
-    });
   });
 });

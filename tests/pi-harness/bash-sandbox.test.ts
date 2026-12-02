@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { symlink, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  mkdir,
+  realpath,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import type {
@@ -14,7 +20,6 @@ import {
   type SandboxManagerLike,
 } from "../../pi/extensions/pi-harness/features/bash-sandbox";
 import {
-  BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS,
   buildBashSandboxProfile,
   type BashSandboxProfile,
   withBashSandboxWritableRoots,
@@ -30,8 +35,6 @@ import {
   type BashSandboxConfig,
   type HarnessConfig,
 } from "../../pi/extensions/pi-harness/config";
-import type { PermissionAuditIntegration } from "../../pi/extensions/pi-harness/features/permission-audit";
-import type { PermissionAuditStage } from "../../pi/extensions/pi-harness/features/permission-audit/model";
 import { resolvePaths } from "../../pi/extensions/pi-harness/lib/paths";
 import { cleanupTestDirectory, setupTestDirectory } from "../test-helpers";
 import { createFakePi } from "./fake-pi";
@@ -63,10 +66,8 @@ const configWithReadDeny = (
 
 const profile = (cwd = "/repo"): BashSandboxProfile => ({
   cwd,
-  activeWorktree: cwd,
   writableRoots: [cwd, "/private/scratch"],
   configuredWriteRoots: [],
-  scratchDirectory: "/private/scratch",
   networkMode: "denied",
   fingerprint: "a".repeat(64),
   runtimeConfig: {
@@ -118,7 +119,12 @@ const setup = (
       path: string,
       root: string,
     ) => Promise<
-      { ok: true; canonicalCwd: string } | { ok: false; reason: string }
+      | {
+          ok: true;
+          canonicalCwd: string;
+          protectedGitPaths?: readonly string[];
+        }
+      | { ok: false; reason: string }
     >;
   } = {},
 ) => {
@@ -148,49 +154,39 @@ const setup = (
   };
   if (options.userOwnerOrder === "before") registerUserOwner();
   const removed: string[] = [];
-  const auditStages: PermissionAuditStage[] = [];
-  const permissionAudit: PermissionAuditIntegration = {
-    lineageId: "test-lineage",
-    addStage(_toolCallId, stage) {
-      auditStages.push(stage);
-    },
-    updateContext() {},
-    async finalizeBlock() {
-      return true;
-    },
-    registerTail() {},
-    childEnvironment() {
-      return {};
-    },
-  };
+  const { validateWritableWorktree } = options;
   const controller = setupBashSandbox(pi, config(), {
     loadRuntime: async () => ({ SandboxManager: fakeManager }),
     buildProfile: async () => options.sandboxProfile ?? profile(),
     makeTempDirectory: async () => "/private/scratch",
     chmodPath: async () => {},
     accessPath: async () => {},
-    pinScratchDirectory: async (path) => ({
-      path,
-      identity: "10:20",
-    }),
+    pinScratchDirectory: async (path) => path,
     removePath: async (path) => {
       removed.push(path);
     },
-    ...(options.validateWritableWorktree === undefined
+    ...(validateWritableWorktree === undefined
       ? {}
-      : { validateWritableWorktree: options.validateWritableWorktree }),
+      : {
+          validateWritableWorktree: async (path, active) => {
+            const result = await validateWritableWorktree(path, active.cwd);
+            return result.ok
+              ? { ...result, protectedGitPaths: result.protectedGitPaths ?? [] }
+              : result;
+          },
+        }),
     ...(options.spawnFn === undefined ? {} : { spawnFn: options.spawnFn }),
   });
   controller.registerExecutionBoundary({
     blockToolCall: (reason) => ({ block: true, reason }),
-    permissionAudit,
+    confirm: async (ctx, title, message, options) =>
+      ctx.hasUI && ctx.ui.confirm(title, message, options),
   });
   if (options.userOwnerOrder === "after") registerUserOwner();
   return {
     pi,
     fakeManager,
     removed,
-    auditStages,
     controller,
     getProvider: () => provider,
     getProviderEvents: () => providerEvents,
@@ -202,8 +198,6 @@ describe("Bash sandbox profile", () => {
   test("allows only the active worktree, verified Git metadata, scratch, and trusted additions", async () => {
     const sandboxConfig = structuredClone(DEFAULT_BASH_SANDBOX_CONFIG);
     sandboxConfig.filesystem.allowWrite.push("~/trusted-output");
-    let discoveryTimeoutMs: number | undefined;
-    let commonDirectoryTimeoutMs: number | undefined;
     const result = await buildBashSandboxProfile(
       "/repo/active/subdir",
       "/private/scratch",
@@ -212,36 +206,20 @@ describe("Bash sandbox profile", () => {
       {
         home: "/home/test",
         canonicalize: (path) => path,
-        discoverProject: async (_cwd, options) => {
-          discoveryTimeoutMs = options?.timeoutMs;
-          return {
-            kind: "git",
-            name: "repo",
-            cwd: "/repo/active/subdir",
-            activeWorktree: "/repo/active",
-            navigableRoots: ["/repo/active", "/repo/other-worktree"],
-            worktrees: ["/repo/active", "/repo/other-worktree"],
-            fingerprint: "project-fingerprint",
-          };
-        },
-        discoverGitCommonDir: async (_cwd, _signal, options) => {
-          commonDirectoryTimeoutMs = options?.timeoutMs;
-          return "/repo/common.git";
-        },
+        discoverProject: async () => ({
+          activeWorktree: "/repo/active",
+          commonDir: "/repo/common.git",
+          protectedGitPaths: [],
+        }),
       },
     );
 
-    expect(discoveryTimeoutMs).toBe(BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS);
-    expect(commonDirectoryTimeoutMs).toBe(
-      BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS,
-    );
     expect(result.writableRoots).toEqual([
       "/repo/active",
       "/repo/common.git",
       "/private/scratch",
       "/home/test/trusted-output",
     ]);
-    expect(result.activeWorktree).toBe("/repo/active");
     expect(result.configuredWriteRoots).toEqual(["/home/test/trusted-output"]);
     expect(result.writableRoots).not.toContain("/repo/other-worktree");
     expect(result.runtimeConfig.filesystem.allowWrite).toEqual([
@@ -249,8 +227,8 @@ describe("Bash sandbox profile", () => {
     ]);
     expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
       expect.arrayContaining([
-        "/repo/common.git/config",
-        "/repo/common.git/hooks",
+        { path: "/repo/common.git/config", literal: true },
+        { path: "/repo/common.git/hooks", literal: true },
       ]),
     );
   });
@@ -273,11 +251,7 @@ describe("Bash sandbox profile", () => {
           }
           return path === "/tmp" ? "/private/tmp" : path;
         },
-        discoverProject: async () => ({
-          kind: "non-git",
-          cwd: "/repo",
-          fingerprint: "project-fingerprint",
-        }),
+        discoverProject: async () => undefined,
       },
     );
 
@@ -427,44 +401,95 @@ describe("Bash sandbox profile", () => {
     }
   });
 
-  test("fails closed when project or Git common-dir discovery is unavailable", async () => {
-    await expect(
-      buildBashSandboxProfile(
-        "/repo",
-        "/scratch",
-        structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
-        undefined,
-        {
-          canonicalize: (path) => path,
-          discoverProject: async () => ({
-            kind: "unavailable",
-            reason: "test failure",
-            fingerprint: "unavailable",
-          }),
-        },
-      ),
-    ).rejects.toThrow("project boundary unavailable");
+  test("grants only the verified active worktree and rejects a foreign admin backlink", async () => {
+    const root = await setupTestDirectory("pi-sandbox-linked");
+    try {
+      const directory = await realpath(root);
+      const primary = join(directory, "primary");
+      const linked = join(directory, "linked");
+      const sibling = join(directory, "sibling");
+      const scratch = join(directory, "scratch");
+      await mkdir(primary);
+      await mkdir(scratch);
+      const git = (...args: string[]) =>
+        Bun.spawnSync(["git", ...args], { cwd: primary });
+      expect(git("init").exitCode).toBe(0);
+      expect(
+        git(
+          "-c",
+          "user.name=Sandbox Test",
+          "-c",
+          "user.email=test@example.test",
+          "-c",
+          "core.hooksPath=/dev/null",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "--allow-empty",
+          "-m",
+          "fixture",
+        ).exitCode,
+      ).toBe(0);
+      expect(git("worktree", "add", "--detach", linked).exitCode).toBe(0);
+      expect(git("worktree", "add", "--detach", sibling).exitCode).toBe(0);
+      const subdir = join(linked, "subdir");
+      await mkdir(subdir);
 
-    await expect(
-      buildBashSandboxProfile(
-        "/repo",
-        "/scratch",
+      const result = await buildBashSandboxProfile(
+        subdir,
+        scratch,
         structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
         undefined,
-        {
-          canonicalize: (path) => path,
-          discoverProject: async () => ({
-            kind: "git",
-            cwd: "/repo",
-            activeWorktree: "/repo",
-            navigableRoots: ["/repo"],
-            worktrees: ["/repo"],
-            fingerprint: "project-fingerprint",
-          }),
-          discoverGitCommonDir: async () => undefined,
-        },
-      ),
-    ).rejects.toThrow("Git common directory unavailable");
+        { home: directory },
+      );
+      const commonDir = join(primary, ".git");
+      expect(result.runtimeConfig.filesystem.allowWrite).toEqual([
+        linked,
+        commonDir,
+        scratch,
+      ]);
+      expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
+        expect.arrayContaining(
+          [
+            join(commonDir, "config"),
+            join(commonDir, "hooks"),
+            join(commonDir, "config.worktree"),
+            join(commonDir, "worktrees", "linked", "config.worktree"),
+            join(commonDir, "worktrees", "sibling", "config.worktree"),
+          ].map((path) => ({ path, literal: true })),
+        ),
+      );
+      await copyFile(join(sibling, ".git"), join(linked, ".git"));
+      await expect(
+        buildBashSandboxProfile(
+          subdir,
+          scratch,
+          structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
+          undefined,
+          { home: directory },
+        ),
+      ).rejects.toThrow("backlink mismatch");
+    } finally {
+      await cleanupTestDirectory(root);
+    }
+  });
+
+  test("blocks a bare repository rather than treating it as non-Git", async () => {
+    const directory = await setupTestDirectory("pi-sandbox-bare");
+    try {
+      expect(
+        Bun.spawnSync(["git", "init", "--bare"], { cwd: directory }).exitCode,
+      ).toBe(0);
+      await expect(
+        buildBashSandboxProfile(
+          directory,
+          directory,
+          structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
+        ),
+      ).rejects.toThrow("not in a registered Git worktree");
+    } finally {
+      await cleanupTestDirectory(directory);
+    }
   });
 });
 
@@ -478,22 +503,17 @@ describe("Bash effect sandbox lifecycle", () => {
       reason: "startup",
     });
     expect(runtime.getProviderEvents()).toBe(2);
+    const command = "printf ok | cat > result.txt";
     const call = {
       type: "tool_call" as const,
       toolName: "bash",
       toolCallId: "sandbox-call",
-      input: { command: "printf ok" },
+      input: { command },
     };
     expect(await runtime.pi.emitToolCall(call)).toBeUndefined();
-    expect(call.input.command).toBe("sandbox(printf ok)");
-    expect(runtime.fakeManager.wrapped).toEqual(["printf ok"]);
-    expect(runtime.controller.boundaryFor("bash")).toEqual({
-      mode: "sandboxed",
-      network: "denied",
-      profileFingerprint: "a".repeat(64),
-      writableWorktrees: ["/repo"],
-      worktreeCreateRoots: [],
-    });
+    expect(call.input.command).toBe(`sandbox(${command})`);
+    expect(runtime.fakeManager.wrapped).toEqual([command]);
+    expect(runtime.pi.confirmDialogs).toHaveLength(0);
     expect(runtime.pi.tools.map((tool) => tool.name)).toContain(
       "bash_escalated",
     );
@@ -514,7 +534,11 @@ describe("Bash effect sandbox lifecycle", () => {
     const runtime = setup({
       validateWritableWorktree: async (path, root) => {
         validations.push({ path, root });
-        return { ok: true, canonicalCwd: "/repo/linked" };
+        return {
+          ok: true,
+          canonicalCwd: "/repo/linked",
+          protectedGitPaths: ["/repo/.git/worktrees/linked/config.worktree"],
+        };
       },
     });
     await runtime.pi.emitSessionStart({
@@ -522,8 +546,6 @@ describe("Bash effect sandbox lifecycle", () => {
       reason: "startup",
     });
 
-    const initialFingerprint =
-      runtime.controller.boundaryFor("bash")?.profileFingerprint;
     await runtime.controller.registerWritableWorktree("/alias/linked");
     expect(validations).toEqual([{ path: "/alias/linked", root: "/repo" }]);
     expect(runtime.fakeManager.updates).toHaveLength(1);
@@ -532,13 +554,9 @@ describe("Bash effect sandbox lifecycle", () => {
       "/private/scratch",
       "/repo/linked",
     ]);
-    expect(runtime.controller.boundaryFor("bash")?.profileFingerprint).not.toBe(
-      initialFingerprint,
+    expect(runtime.fakeManager.updates[0]?.filesystem.denyWrite).toContainEqual(
+      { path: "/repo/.git/worktrees/linked/config.worktree", literal: true },
     );
-    expect(runtime.controller.boundaryFor("bash")?.writableWorktrees).toEqual([
-      "/repo",
-      "/repo/linked",
-    ]);
 
     await runtime.controller.registerWritableWorktree("/repo/linked");
     expect(runtime.fakeManager.updates).toHaveLength(1);
@@ -549,12 +567,9 @@ describe("Bash effect sandbox lifecycle", () => {
       "/repo",
       "/private/scratch",
     ]);
-    expect(runtime.controller.boundaryFor("bash")?.writableWorktrees).toEqual([
-      "/repo",
-    ]);
   });
 
-  test("registers an already-configured writable worktree as a capability", async () => {
+  test("does not revoke a configured write root when removing a worktree", async () => {
     const configuredRoot = "/repo/configured";
     const baseProfile = profile();
     const sandboxProfile: BashSandboxProfile = {
@@ -583,18 +598,8 @@ describe("Bash effect sandbox lifecycle", () => {
 
     await runtime.controller.registerWritableWorktree(configuredRoot);
     expect(runtime.fakeManager.updates).toHaveLength(0);
-    expect(runtime.controller.boundaryFor("bash")).toEqual(
-      expect.objectContaining({
-        writableWorktrees: ["/repo", configuredRoot],
-        worktreeCreateRoots: [configuredRoot],
-      }),
-    );
-
     await runtime.controller.revokeWritableWorktree(configuredRoot);
     expect(runtime.fakeManager.updates).toHaveLength(0);
-    expect(runtime.controller.boundaryFor("bash")?.writableWorktrees).toEqual([
-      "/repo",
-    ]);
     expect(sandboxProfile.runtimeConfig.filesystem.allowWrite).toContain(
       configuredRoot,
     );
@@ -735,9 +740,6 @@ describe("Bash effect sandbox lifecycle", () => {
       block: true,
       reason: expect.stringContaining("initialization failed"),
     });
-    expect(JSON.stringify(initialization.auditStages)).not.toContain(
-      "/private/profile-secret",
-    );
     await initialization.pi.emitSessionShutdown();
     expect(initialization.removed).toEqual(["/private/scratch"]);
 
@@ -760,9 +762,6 @@ describe("Bash effect sandbox lifecycle", () => {
       block: true,
       reason: expect.stringContaining("wrapper failed"),
     });
-    expect(JSON.stringify(wrapping.auditStages)).not.toContain(
-      "private.example",
-    );
   });
 
   test("routes user Bash operations through the same sandbox wrapper", async () => {
@@ -852,6 +851,7 @@ describe("Bash effect sandbox lifecycle", () => {
       return child;
     };
     const runtime = setup({ spawnFn });
+    runtime.pi.queueConfirm(true);
     await runtime.pi.emitSessionStart({
       type: "session_start",
       reason: "startup",
@@ -869,6 +869,34 @@ describe("Bash effect sandbox lifecycle", () => {
     expect(launchedCwd).toBe("/repo");
   });
 
+  test("shows every command character unambiguously and rejects a non-boolean confirmation", async () => {
+    const runtime = setup({
+      spawnFn: () => {
+        throw new Error("must not launch");
+      },
+    });
+    let message: string | undefined;
+    runtime.pi.ctx.ui.confirm = async (_title, text) => {
+      message = text;
+      return JSON.parse('"false"');
+    };
+    const tool = runtime.pi.tools.find(({ name }) => name === "bash_escalated");
+    if (tool === undefined) throw new Error("missing Bash escalation tool");
+    const command = "echo first\n\u001B[2J\u009B6n\u202Eecho second";
+    await expect(
+      Reflect.apply(tool.execute, undefined, [
+        "escalation",
+        { command },
+        undefined,
+        undefined,
+        runtime.pi.ctx,
+      ]),
+    ).rejects.toThrow("not approved");
+    expect(message).toContain(
+      String.raw`Command: "echo first\n\u001b[2J\u009b6n\u202eecho second"`,
+    );
+  });
+
   test("memoizes interactive host decisions and denies without UI", async () => {
     const interactive = setup();
     interactive.pi.queueConfirm(true);
@@ -878,11 +906,7 @@ describe("Bash effect sandbox lifecycle", () => {
     });
     const [ask] = interactive.fakeManager.asks;
     expect(ask).toBeDefined();
-    expect(interactive.controller.boundaryFor("bash")?.network).toBe("denied");
     expect(await ask?.({ host: "api.example.com", port: 443 })).toBe(true);
-    expect(interactive.controller.boundaryFor("bash")?.network).toBe(
-      "allowlisted",
-    );
     expect(await ask?.({ host: "api.example.com", port: 443 })).toBe(true);
     expect(interactive.pi.confirmDialogs).toHaveLength(1);
 
@@ -912,7 +936,7 @@ describe("controlled Bash launcher", () => {
         DYLD_INSERT_LIBRARIES: "/tmp/inject.dylib",
         GIT_CONFIG_GLOBAL: "/tmp/gitconfig",
         GIT_OPTIONAL_LOCKS: "1",
-        PI_HARNESS_CODEX_STAGE_CAPABILITY: "prompt,review",
+        PI_HARNESS_PERMISSION_SIGNAL_TOKEN: "private-token",
         GH_TOKEN: "secret",
         OPENAI_API_KEY: "secret",
         HTTPS_PROXY: "http://user:pass@example.test",
@@ -940,7 +964,7 @@ describe("controlled Bash launcher", () => {
       "BASH_ENV",
       "DYLD_INSERT_LIBRARIES",
       "GIT_CONFIG_GLOBAL",
-      "PI_HARNESS_CODEX_STAGE_CAPABILITY",
+      "PI_HARNESS_PERMISSION_SIGNAL_TOKEN",
       "GH_TOKEN",
       "OPENAI_API_KEY",
       "HTTPS_PROXY",

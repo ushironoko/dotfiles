@@ -8,10 +8,7 @@ import {
   type RawHookResult,
 } from "../../pi/extensions/pi-harness/lib/claude-hook-io";
 import { resolvePaths } from "../../pi/extensions/pi-harness/lib/paths";
-import {
-  buildRegistry,
-  partitionBridgeRegistry,
-} from "../../pi/extensions/pi-harness/features/hook-bridge/registry";
+import { buildRegistry } from "../../pi/extensions/pi-harness/features/hook-bridge/registry";
 
 const makeRaw = (overrides: Partial<RawHookResult> = {}): RawHookResult => ({
   exitCode: 0,
@@ -304,24 +301,12 @@ describe("interpretUserPromptSubmit", () => {
 describe("buildRegistry", () => {
   test("builds the default hook table from harness paths", () => {
     const paths = resolvePaths("/tmp/pi-harness-home");
-    const fullRegistry = buildRegistry(paths);
-    const registry = fullRegistry.map((spec) => ({
+    const registry = buildRegistry(paths).map((spec) => ({
       ...spec,
       matcher: spec.matcher?.toString(),
     }));
 
     expect(registry).toEqual([
-      {
-        id: "npm-script-preference",
-        stage: "tool_call",
-        matcher: "/^Bash$/",
-        script: join(
-          paths.claudeHooksDir,
-          "pre_tool_use/npm_script_preference.sh",
-        ),
-        timeoutMs: 10_000,
-        maxOutputBytes: 65_536,
-      },
       {
         id: "codex-stage-guard",
         stage: "tool_call",
@@ -341,15 +326,6 @@ describe("buildRegistry", () => {
         timeoutMs: 10_000,
         maxOutputBytes: 65_536,
       },
-    ]);
-
-    const partition = partitionBridgeRegistry(fullRegistry);
-    expect(partition.permissionPreflight.map(({ id }) => id)).toEqual([
-      "npm-script-preference",
-    ]);
-    expect(partition.remaining.map(({ id }) => id)).toEqual([
-      "codex-stage-guard",
-      "ultracode-codex-context",
     ]);
   });
 });

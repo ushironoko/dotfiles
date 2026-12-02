@@ -318,6 +318,90 @@ describe.skipIf(smokeUnavailable !== undefined)(
       20_000,
     );
 
+    test.skipIf(!commandAvailable("git"))(
+      "allows linked worktree edits but protects Git worktree config creation and changes",
+      async () => {
+        const root = await setupTestDirectory("pi-bash-sandbox-git-config", [
+          "primary",
+          "scratch",
+        ]);
+        const primary = join(root, "primary");
+        const linked = join(root, "linked");
+        const scratch = join(root, "scratch");
+        const git = (cwd: string, ...args: string[]) => {
+          const result = spawnSync("git", args, {
+            cwd,
+            encoding: "utf8",
+            timeout: 5_000,
+          });
+          if (result.status !== 0)
+            throw new Error(`Git fixture failed: ${result.stderr}`);
+          return result.stdout.trim();
+        };
+        try {
+          git(primary, "init");
+          git(
+            primary,
+            "-c",
+            "user.name=Sandbox Test",
+            "-c",
+            "user.email=test@example.test",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "fixture",
+          );
+          git(primary, "worktree", "add", "--detach", linked);
+          git(primary, "config", "extensions.worktreeConfig", "true");
+          git(linked, "config", "--worktree", "test.marker", "unchanged");
+          const linkedConfig = join(
+            git(linked, "rev-parse", "--absolute-git-dir"),
+            "config.worktree",
+          );
+          const primaryConfig = join(
+            git(primary, "rev-parse", "--absolute-git-dir"),
+            "config.worktree",
+          );
+          const fixture = await readFile(linkedConfig, "utf8");
+          const { runtimeConfig } = await buildBashSandboxProfile(
+            linked,
+            scratch,
+            {
+              network: { allowedDomains: [], deniedDomains: [] },
+              filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+            },
+          );
+          await SandboxManager.initialize(
+            runtimeConfig,
+            async () => false,
+            false,
+          );
+          const run = sandboxRunner(linked, scratch);
+          expect(await run("printf allowed > canary")).toMatchObject({
+            exitCode: 0,
+          });
+          expect(await readFile(join(linked, "canary"), "utf8")).toBe(
+            "allowed",
+          );
+          for (const path of [linkedConfig, primaryConfig]) {
+            const attempt = await run(`printf blocked > ${shellQuote(path)}`);
+            expect(attempt.exitCode).not.toBe(0);
+          }
+          expect(await readFile(linkedConfig, "utf8")).toBe(fixture);
+          await SandboxManager.reset();
+          expect(await pathExists(primaryConfig)).toBe(false);
+        } finally {
+          await SandboxManager.reset().catch(() => {});
+          await cleanupTestDirectory(root);
+        }
+      },
+      20_000,
+    );
+
     test.skipIf(!commandAvailable("curl"))(
       "does not inherit host Java options or the host HTTP proxy",
       async () => {

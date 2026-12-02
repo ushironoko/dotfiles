@@ -2,22 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { existsSync, promises as fs, readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  DEFAULT_PERMISSION_JUDGE_CONFIG,
-  type HarnessConfig,
-} from "../../pi/extensions/pi-harness/config";
-import setupPermissionPolicy from "../../pi/extensions/pi-harness/features/permission-policy";
-import {
-  CODEX_STAGE_CAPABILITY_ENV,
-  consumeCodexStageCapability,
-} from "../../pi/extensions/pi-harness/features/permission-policy/codex-stage-capability";
+import type { HarnessConfig } from "../../pi/extensions/pi-harness/config";
 import { ChildRunRegistry } from "../../pi/extensions/pi-harness/features/child-runs/registry";
-import type { PermissionAuditIntegration } from "../../pi/extensions/pi-harness/features/permission-audit/index";
 import setupSubagent from "../../pi/extensions/pi-harness/features/subagent/index";
 import {
   CHILD_PERMISSION_SIGNAL_ENV,
   formatChildPermissionSignal,
-} from "../../pi/extensions/pi-harness/features/permission-policy/block";
+} from "../../pi/extensions/pi-harness/lib/tool-block";
 import {
   MAX_CHAIN_DEPTH,
   MAX_PARALLEL_TASKS,
@@ -278,20 +269,8 @@ describe("pi-harness subagent", () => {
         "model: haiku",
         "effort: xhigh",
         "pi-model: openai-codex/gpt-5.4-mini",
-        "pi-codex-stage-modes: prompt,review",
         "---",
         "Review carefully.",
-      ].join("\n"),
-    );
-    await fs.writeFile(
-      join(directory, "invalid-capability.md"),
-      [
-        "---",
-        "name: invalid-capability",
-        "description: Must not load with an unknown privileged mode",
-        "pi-codex-stage-modes: prompt,unknown",
-        "---",
-        "Do not load.",
       ].join("\n"),
     );
     await fs.writeFile(join(directory, "broken.md"), "not frontmatter");
@@ -303,27 +282,9 @@ describe("pi-harness subagent", () => {
         description: "Reviews a change",
         tools: ["read", "grep"],
         model: "openai-codex/gpt-5.4-mini",
-        codexStageModes: ["prompt", "review"],
         systemPrompt: "Review carefully.",
       },
     ]);
-  });
-
-  test("requires managed Codex agents to launch the wrapper directly outside Pi sandbox", () => {
-    for (const name of ["codex-reviewer", "codex-poc", "codex-runner"]) {
-      const definition = readFileSync(
-        join(import.meta.dir, "../../claude/.claude/agents", `${name}.md`),
-        "utf8",
-      );
-      expect(definition).toContain(
-        "always invoke the\n  wrapper with `bash_escalated`; never try ordinary Bash first",
-      );
-      expect(definition).not.toContain("if ordinary Bash blocks");
-      expect(definition).toContain("does not re-sandbox the wrapper");
-      expect(definition).toContain(
-        "snapshots only the trusted wrapper executable",
-      );
-    }
   });
 
   test("returns an empty agent list for a missing directory", async () => {
@@ -361,7 +322,6 @@ describe("pi-harness subagent", () => {
         "description: Reviews a change",
         "tools: read, grep, hearth_graph",
         "pi-model: openai-codex/gpt-5.4-mini",
-        "pi-codex-stage-modes: prompt,review",
         "---",
         "Review carefully.",
       ].join("\n"),
@@ -370,8 +330,6 @@ describe("pi-harness subagent", () => {
     let recordedArgs: string[] = [];
     let recordedEnv: NodeJS.ProcessEnv = {};
     let recordedPrompt = "";
-    let capturedInvocationId: string | undefined;
-    let capturedRunId: string | undefined;
     const spawnFn: SpawnFunction = (_command, args, options) => {
       recordedArgs = [...args];
       recordedEnv = options.env;
@@ -387,28 +345,9 @@ describe("pi-harness subagent", () => {
     const pi = createFakePi({ cwd: home, sessionId: "parent-session" });
     const registry = new ChildRunRegistry();
     const childRuns = { registry, ensureVisible() {} };
-    const permissionAudit = {
-      childEnvironment(
-        _ctx: CtxLike,
-        invocationId: string | undefined,
-        runId: string | undefined,
-      ) {
-        capturedInvocationId = invocationId;
-        capturedRunId = runId;
-        return {
-          PI_HARNESS_AUDIT_LINEAGE_ID: "123e4567-e89b-42d3-a456-426614174000",
-          PI_HARNESS_AUDIT_PARENT_SESSION_ID: "parent-session",
-          ...(invocationId === undefined
-            ? {}
-            : { PI_HARNESS_AUDIT_INVOCATION_ID: invocationId }),
-          ...(runId === undefined ? {} : { PI_HARNESS_AUDIT_RUN_ID: runId }),
-        };
-      },
-    } as unknown as PermissionAuditIntegration;
     setupSubagent(pi, makeConfig(home), {
       spawnFn,
       childRuns,
-      permissionAudit,
     });
 
     await executeTool(
@@ -426,22 +365,6 @@ describe("pi-harness subagent", () => {
     expect(recordedEnv.PI_HARNESS_RESTRICTED_TOOLS).toBe("1");
     expect(recordedEnv.PI_HARNESS_RESTRICTED_HEARTH_GRAPH).toBe("1");
     expect(recordedEnv.PI_HARNESS_RESTRICTED_BUILTINS).toBe("read,grep");
-    expect(recordedEnv[CODEX_STAGE_CAPABILITY_ENV]).toBe("prompt,review");
-    expect(recordedEnv.PI_HARNESS_AUDIT_LINEAGE_ID).toBe(
-      "123e4567-e89b-42d3-a456-426614174000",
-    );
-    expect(recordedEnv.PI_HARNESS_AUDIT_PARENT_SESSION_ID).toBe(
-      "parent-session",
-    );
-    if (capturedInvocationId === undefined || capturedRunId === undefined) {
-      throw new Error("expected child correlation ids");
-    }
-    expect(recordedEnv.PI_HARNESS_AUDIT_INVOCATION_ID).toBe(
-      capturedInvocationId,
-    );
-    expect(recordedEnv.PI_HARNESS_AUDIT_RUN_ID).toBe(capturedRunId);
-    expect(capturedInvocationId).toMatch(/^[0-9a-f-]{36}$/);
-    expect(capturedRunId).toMatch(/^[0-9a-f-]{36}$/);
     expect(recordedPrompt).toBe("Review carefully.");
     registry.dispose();
   });
@@ -714,172 +637,6 @@ describe("pi-harness subagent", () => {
       pi.ctx,
     );
     await expect(execution).rejects.toThrow(/stopReason length/);
-  });
-
-  test("runs the documented codex-reviewer pipeline in a non-interactive child", async () => {
-    const home = await makeTempDirectory("pi-subagent-codex-reviewer");
-    const agentsDirectory = resolvePaths(home).claudeAgentsDir;
-    const wrapperDirectory = join(home, ".claude", "hooks", "lib");
-    const wrapperPath = join(wrapperDirectory, "codex-stage.sh");
-    const sandboxScratch = join(home, "sandbox-scratch");
-    const receivedPrompt = join(home, "mock-codex-stdin.txt");
-    await fs.mkdir(agentsDirectory, { recursive: true });
-    await fs.mkdir(wrapperDirectory, { recursive: true });
-    await fs.mkdir(sandboxScratch, { mode: 0o700 });
-    const promptArtifact = join(sandboxScratch, "codex-reviewer-a1B2C3.md");
-    await fs.copyFile(
-      join(import.meta.dir, "../../claude/.claude/agents/codex-reviewer.md"),
-      join(agentsDirectory, "codex-reviewer.md"),
-    );
-    await fs.writeFile(promptArtifact, "Review this integration artifact.");
-    await fs.writeFile(
-      wrapperPath,
-      [
-        "#!/bin/bash",
-        "set -euo pipefail",
-        "while [ $# -gt 0 ]; do shift; done",
-        'cat > "$MOCK_CODEX_STDIN"',
-        String.raw`printf '%s\n' 'mock codex reached'`,
-      ].join("\n"),
-      { mode: 0o755 },
-    );
-    let policyDecision: Awaited<
-      ReturnType<ReturnType<typeof createFakePi>["emitToolCall"]>
-    > = undefined;
-    const spawnFn: SpawnFunction = (_command, args, launchOptions) => {
-      expect(launchOptions.env[CODEX_STAGE_CAPABILITY_ENV]).toBe(
-        "prompt,review",
-      );
-      const promptFlag = args.indexOf("--append-system-prompt");
-      const instructions = readFileSync(args[promptFlag + 1] ?? "", "utf8");
-      const wrapperExamples = [
-        ...instructions.matchAll(/```bash\n([\s\S]*?)```/g),
-      ]
-        .map((match) => match[1] ?? "")
-        .filter((example) => example.includes("codex-stage.sh"))
-        .join("\n");
-      expect(wrapperExamples).not.toContain("<<");
-      expect(wrapperExamples).not.toContain('--dir "$PWD"');
-      const commandMatch =
-        /```bash\n[ \t]*(printf '%s' 'Read \/PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly\.' \|\n[ \t]+~\/\.claude\/hooks\/lib\/codex-stage\.sh prompt --timeout 600)\n[ \t]*```/.exec(
-          instructions,
-        );
-      if (commandMatch?.[1] === undefined) {
-        throw new Error("documented default-cwd reviewer pipeline not found");
-      }
-      const documentedCommand = commandMatch[1].replaceAll(
-        "/PRINTED_PRIVATE_PROMPT_FILE",
-        promptArtifact,
-      );
-      const controller = createFakeProcess();
-      queueMicrotask(() => {
-        void (async () => {
-          try {
-            const childPi = createFakePi({
-              hasUI: false,
-              cwd: home,
-            });
-            setupPermissionPolicy(
-              childPi,
-              {
-                ...makeConfig(home),
-                isChild: true,
-                permissionJudge: {
-                  ...DEFAULT_PERMISSION_JUDGE_CONFIG,
-                  configurationError:
-                    "integration fallback judge must not be reached",
-                },
-              },
-              {
-                codexStageModes: consumeCodexStageCapability(true, {
-                  ...launchOptions.env,
-                }),
-                discoverProject: async () => ({
-                  kind: "git",
-                  cwd: home,
-                  activeWorktree: home,
-                  navigableRoots: [home],
-                  worktrees: [home],
-                  fingerprint: `project:${home}`,
-                }),
-                executionBoundary: (toolName) => ({
-                  mode:
-                    toolName === "bash_escalated" ? "escalated" : "sandboxed",
-                  network: "denied",
-                  profileFingerprint: "c".repeat(64),
-                }),
-                permissionSignalToken:
-                  launchOptions.env[CHILD_PERMISSION_SIGNAL_ENV],
-                writePermissionSignal: (text) => controller.emitStderr(text),
-              },
-            );
-            const toolCall = {
-              type: "tool_call" as const,
-              toolName: "bash_escalated",
-              toolCallId: "codex-reviewer-pipeline",
-              input: { command: documentedCommand },
-            };
-            policyDecision = await childPi.emitToolCall(toolCall);
-            if (policyDecision !== undefined) {
-              controller.emitStdout(
-                assistantEvent(`blocked: ${policyDecision.reason}`),
-              );
-              controller.close(0);
-              return;
-            }
-
-            const executed = Bun.spawnSync(
-              ["bash", "-c", toolCall.input.command],
-              {
-                cwd: home,
-                env: {
-                  ...launchOptions.env,
-                  HOME: home,
-                  MOCK_CODEX_STDIN: receivedPrompt,
-                },
-                stdout: "pipe",
-                stderr: "pipe",
-              },
-            );
-            const stderr = Buffer.from(executed.stderr).toString("utf8");
-            if (stderr !== "") controller.emitStderr(stderr);
-            controller.emitStdout(
-              assistantEvent(Buffer.from(executed.stdout).toString("utf8")),
-            );
-            controller.close(executed.exitCode);
-          } catch (error) {
-            controller.emitStderr(String(error));
-            controller.close(1);
-          }
-        })();
-      });
-      return controller.process;
-    };
-    const pi = createFakePi({ cwd: home });
-    setupSubagent(pi, makeConfig(home), { spawnFn });
-
-    const value = await executeTool(
-      pi.tools[0],
-      { agent: "codex-reviewer", task: "Review the test artifact" },
-      pi.ctx,
-    );
-    if (
-      !isRecord(value) ||
-      !isRecord(value.details) ||
-      !Array.isArray(value.details.results) ||
-      !isRecord(value.details.results[0])
-    ) {
-      throw new Error("Expected a spawned codex-reviewer result");
-    }
-    const [result] = value.details.results;
-
-    expect(policyDecision).toBeUndefined();
-    expect(result.permissionBlocked).toBeUndefined();
-    expect(result.failed).toBe(false);
-    expect(result.output).toContain("mock codex reached");
-    expect(await fs.readFile(receivedPrompt, "utf8")).toBe(
-      `Read ${promptArtifact} completely and follow it exactly.`,
-    );
   });
 
   test("treats a child permission block as failure even when pi exits zero", async () => {

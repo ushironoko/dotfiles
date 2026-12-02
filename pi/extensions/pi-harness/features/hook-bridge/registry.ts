@@ -15,14 +15,6 @@ const HOOK_OUTPUT_CAP_BYTES = 65_536;
 
 export const buildRegistry = (paths: HarnessPaths): BridgeHookSpec[] => [
   {
-    id: "npm-script-preference",
-    stage: "tool_call",
-    matcher: /^Bash$/,
-    script: join(paths.claudeHooksDir, "pre_tool_use/npm_script_preference.sh"),
-    timeoutMs: 10_000,
-    maxOutputBytes: HOOK_OUTPUT_CAP_BYTES,
-  },
-  {
     id: "codex-stage-guard",
     stage: "tool_call",
     matcher: /^Workflow$/,
@@ -41,22 +33,3 @@ export const buildRegistry = (paths: HarnessPaths): BridgeHookSpec[] => [
     maxOutputBytes: HOOK_OUTPUT_CAP_BYTES,
   },
 ];
-
-export interface BridgeRegistryPartition {
-  readonly permissionPreflight: BridgeHookSpec[];
-  readonly remaining: BridgeHookSpec[];
-}
-
-export const partitionBridgeRegistry = (
-  registry: readonly BridgeHookSpec[],
-): BridgeRegistryPartition => {
-  const permissionPreflight: BridgeHookSpec[] = [];
-  const remaining: BridgeHookSpec[] = [];
-  for (const spec of registry) {
-    (spec.id === "npm-script-preference"
-      ? permissionPreflight
-      : remaining
-    ).push(spec);
-  }
-  return { permissionPreflight, remaining };
-};
