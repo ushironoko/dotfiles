@@ -6,6 +6,7 @@
   "transport": "sse",
   "tuiMode": "fullscreen",
   "fullscreenScrollbar": "hidden",
+  "editorPaddingX": 1,
   "hideThinkingBlock": true,
   "skills": [
     "!/Users/ushironoko/.agents/skills/**"
