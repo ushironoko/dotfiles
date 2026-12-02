@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { SandboxRuntimeConfig } from "@anthropic-ai/sandbox-runtime";
 import type { BashSandboxConfig } from "../../config";
 import {
@@ -26,7 +26,7 @@ interface BuildProfileOptions {
   readonly home?: string;
   readonly discoverProject?: typeof discoverProjectContext;
   readonly discoverGitCommonDir?: typeof runGitCommonDir;
-  readonly canonicalize?: (path: string) => Promise<string>;
+  readonly canonicalize?: (path: string) => string;
 }
 
 const expandHome = (path: string, home: string): string => {
@@ -36,19 +36,23 @@ const expandHome = (path: string, home: string): string => {
 
 const unique = (values: readonly string[]): string[] => [...new Set(values)];
 
-const canonicalizeWithMissingTail = async (
+const canonicalizeWithMissingTail = (
   path: string,
-  canonicalize: (path: string) => Promise<string>,
-): Promise<string> => {
+  canonicalize: (path: string) => string,
+): string => {
   let current = resolve(path);
   const missingTail: string[] = [];
   while (true) {
     try {
-      return resolve(await canonicalize(current), ...missingTail);
+      return resolve(canonicalize(current), ...missingTail);
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
       const parent = dirname(current);
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) {
+      if (
+        code !== "ENOENT" ||
+        parent === current ||
+        lstatSync(current, { throwIfNoEntry: false }) !== undefined
+      ) {
         throw error;
       }
       missingTail.unshift(basename(current));
@@ -56,6 +60,66 @@ const canonicalizeWithMissingTail = async (
     }
   }
 };
+
+type SandboxReadDeny = SandboxRuntimeConfig["filesystem"]["denyRead"][number];
+
+const sandboxPathSpellings = (
+  entry: SandboxReadDeny,
+  canonicalize: (path: string) => string,
+): string[] => {
+  const path = typeof entry === "string" ? entry : entry.path;
+  if (!isAbsolute(path)) {
+    throw new Error("bash sandbox requires absolute filesystem paths");
+  }
+  const spelling =
+    process.platform === "darwin" && typeof entry === "string"
+      ? path.replace(/\/\*\*$/, "") || "/"
+      : path;
+  if (typeof entry === "string" && /[*?[\]]/.test(spelling)) {
+    if (process.platform === "darwin") return [];
+    throw new Error("bash sandbox cannot verify filesystem glob overlap");
+  }
+  return unique([
+    resolve(spelling),
+    canonicalizeWithMissingTail(spelling, canonicalize),
+  ]);
+};
+
+const assertWritableRootsOutsideDenyRead = (
+  writableRoots: readonly string[],
+  denyRead: readonly SandboxReadDeny[],
+  canonicalize: (path: string) => string = realpathSync.native,
+): void => {
+  const deniedPaths = denyRead.flatMap((entry) =>
+    sandboxPathSpellings(entry, canonicalize),
+  );
+  for (const root of writableRoots) {
+    for (const path of sandboxPathSpellings(
+      { path: root, literal: true },
+      canonicalize,
+    )) {
+      if (
+        deniedPaths.some(
+          (denied) =>
+            path === denied ||
+            path.startsWith(denied === "/" ? "/" : `${denied}/`),
+        )
+      ) {
+        throw new Error("bash sandbox writable root overlaps denyRead");
+      }
+    }
+  }
+};
+
+const runtimeWritePaths = (
+  roots: readonly string[],
+  configuredRoots: readonly string[],
+): SandboxRuntimeConfig["filesystem"]["allowWrite"] =>
+  roots.map((path) =>
+    /[*?[\]]/.test(path) && !configuredRoots.includes(path)
+      ? { path, literal: true }
+      : path,
+  );
 
 const profileFingerprint = (runtimeConfig: SandboxRuntimeConfig): string =>
   createHash("sha256")
@@ -69,11 +133,20 @@ export const withBashSandboxWritableRoots = (
   writableRoots: readonly string[],
 ): BashSandboxProfile => {
   const nextWritableRoots = unique(writableRoots);
+  if (nextWritableRoots.some((root) => !profile.writableRoots.includes(root))) {
+    assertWritableRootsOutsideDenyRead(
+      nextWritableRoots,
+      profile.runtimeConfig.filesystem.denyRead,
+    );
+  }
   const runtimeConfig: SandboxRuntimeConfig = {
     ...profile.runtimeConfig,
     filesystem: {
       ...profile.runtimeConfig.filesystem,
-      allowWrite: nextWritableRoots,
+      allowWrite: runtimeWritePaths(
+        nextWritableRoots,
+        profile.configuredWriteRoots,
+      ),
     },
   };
   return {
@@ -94,8 +167,8 @@ export const buildBashSandboxProfile = async (
   if (config.configurationError !== undefined) {
     throw new Error(config.configurationError);
   }
-  const canonicalize = options.canonicalize ?? realpath;
-  const canonicalCwd = await canonicalize(cwd);
+  const canonicalize = options.canonicalize ?? realpathSync.native;
+  const canonicalCwd = canonicalize(cwd);
   const discover = options.discoverProject ?? discoverProjectContext;
   const project = await discover(
     canonicalCwd,
@@ -121,10 +194,8 @@ export const buildBashSandboxProfile = async (
   }
 
   const home = options.home ?? homedir();
-  const configuredWriteRoots = await Promise.all(
-    config.filesystem.allowWrite.map((path) =>
-      canonicalizeWithMissingTail(expandHome(path, home), canonicalize),
-    ),
+  const configuredWriteRoots = config.filesystem.allowWrite.map((path) =>
+    canonicalizeWithMissingTail(expandHome(path, home), canonicalize),
   );
   const writableRoots = unique([
     ...projectRoots,
@@ -135,6 +206,7 @@ export const buildBashSandboxProfile = async (
   const denyRead = unique(
     config.filesystem.denyRead.map((path) => expandHome(path, home)),
   );
+  assertWritableRootsOutsideDenyRead(writableRoots, denyRead, canonicalize);
   const denyWrite = unique([
     ...config.filesystem.denyWrite.map((path) => expandHome(path, home)),
     ...(gitCommonDir === undefined
@@ -146,12 +218,17 @@ export const buildBashSandboxProfile = async (
       allowedDomains: [...config.network.allowedDomains],
       deniedDomains: [...config.network.deniedDomains],
       allowLocalBinding: false,
+      parentProxy: { noProxy: "*" },
     },
     filesystem: {
       denyRead,
-      allowWrite: writableRoots,
+      allowWrite: runtimeWritePaths(writableRoots, configuredWriteRoots),
       denyWrite,
       allowGitConfig: false,
+    },
+    credentials: {
+      envVars: [{ name: "JAVA_TOOL_OPTIONS", mode: "deny" }],
+      files: denyRead.map((path) => ({ path, mode: "deny" as const })),
     },
     enableWeakerNestedSandbox: false,
     mandatoryDenySearchDepth: 5,

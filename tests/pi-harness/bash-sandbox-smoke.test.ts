@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
-  SandboxManager,
-  type SandboxRuntimeConfig,
-} from "@anthropic-ai/sandbox-runtime";
+  buildBashSandboxProfile,
+  withBashSandboxWritableRoots,
+} from "../../pi/extensions/pi-harness/features/bash-sandbox/profile";
 import {
   CONTROLLED_BASH_PATH,
   createControlledBashOperations,
@@ -62,6 +63,34 @@ const pathExists = async (path: string): Promise<boolean> => {
   }
 };
 
+const sandboxRunner = (
+  workspace: string,
+  scratch: string,
+  baseEnv?: NodeJS.ProcessEnv,
+) => {
+  const operations = createControlledBashOperations({
+    getScratchDirectory: () => scratch,
+    baseEnv,
+    wrapCommand: (command, signal) =>
+      SandboxManager.wrapWithSandbox(
+        command,
+        CONTROLLED_BASH_PATH,
+        undefined,
+        signal,
+      ),
+  });
+  return async (command: string) => {
+    let output = "";
+    const result = await operations.exec(command, workspace, {
+      onData: (chunk) => {
+        output += chunk.toString();
+      },
+      timeout: 5,
+    });
+    return { exitCode: result.exitCode, output };
+  };
+};
+
 const smokeUnavailable = unavailableReason();
 
 test("uses supported dependency version probes", () => {
@@ -86,6 +115,9 @@ describe.skipIf(smokeUnavailable !== undefined)(
       const blockedFile = join(outside, "blocked.txt");
       const escapedFile = join(outside, "escaped.txt");
       const secretFile = join(outside, "credential.txt");
+      const deniedDirectory = join(workspace, "private");
+      const nestedWriteRoot = join(deniedDirectory, "nested");
+      const deniedDirectoryFile = join(nestedWriteRoot, "credential.txt");
       const commonGit = join(workspace, "common-git");
       const protectedConfig = join(commonGit, "config");
       const protectedHooks = join(commonGit, "hooks");
@@ -103,9 +135,11 @@ describe.skipIf(smokeUnavailable !== undefined)(
             scratch,
             home,
             protectedHooks,
+            nestedWriteRoot,
           ].map((path) => mkdir(path, { recursive: true })),
         );
         await writeFile(secretFile, "credential-canary", "utf8");
+        await writeFile(deniedDirectoryFile, "nested-credential-canary");
         await writeFile(protectedConfig, "protected-config", "utf8");
         await writeFile(
           startupFile,
@@ -114,52 +148,26 @@ describe.skipIf(smokeUnavailable !== undefined)(
         );
         await symlink(outside, join(workspace, "escape"));
 
-        const runtimeConfig: SandboxRuntimeConfig = {
-          network: {
-            allowedDomains: [],
-            deniedDomains: [],
-            allowLocalBinding: false,
-          },
+        const profile = await buildBashSandboxProfile(workspace, scratch, {
+          network: { allowedDomains: [], deniedDomains: [] },
           filesystem: {
-            denyRead: [secretFile],
-            allowWrite: [workspace, scratch],
+            denyRead: [secretFile, deniedDirectory],
+            allowWrite: [],
             denyWrite: [outside, protectedConfig, protectedHooks],
-            allowGitConfig: false,
           },
-          enableWeakerNestedSandbox: false,
-          mandatoryDenySearchDepth: 5,
-        };
+        });
+        const { runtimeConfig } = profile;
         await SandboxManager.initialize(
           runtimeConfig,
           async () => false,
           false,
         );
 
-        const operations = createControlledBashOperations({
-          getScratchDirectory: () => scratch,
-          baseEnv: {
-            HOME: home,
-            PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
-            BASH_ENV: startupFile,
-          },
-          wrapCommand: (command, signal) =>
-            SandboxManager.wrapWithSandbox(
-              command,
-              CONTROLLED_BASH_PATH,
-              undefined,
-              signal,
-            ),
+        const run = sandboxRunner(workspace, scratch, {
+          HOME: home,
+          PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+          BASH_ENV: startupFile,
         });
-        const run = async (command: string) => {
-          let output = "";
-          const result = await operations.exec(command, workspace, {
-            onData: (chunk) => {
-              output += chunk.toString();
-            },
-            timeout: 5,
-          });
-          return { exitCode: result.exitCode, output };
-        };
 
         expect(
           await run(`printf allowed > ${shellQuote(allowedFile)}`),
@@ -176,18 +184,19 @@ describe.skipIf(smokeUnavailable !== undefined)(
           `printf denied > ${shellQuote(dynamicFile)}`,
         );
         expect(dynamicWriteBeforeGrant.exitCode).not.toBe(0);
-        SandboxManager.updateConfig({
-          ...runtimeConfig,
-          filesystem: {
-            ...runtimeConfig.filesystem,
-            allowWrite: [workspace, scratch, dynamicWorkspace],
-          },
-        });
+        const expandedProfile = withBashSandboxWritableRoots(profile, [
+          ...profile.writableRoots,
+          dynamicWorkspace,
+        ]);
+        SandboxManager.updateConfig(expandedProfile.runtimeConfig);
         expect(
           await run(`printf dynamic > ${shellQuote(dynamicFile)}`),
         ).toMatchObject({ exitCode: 0 });
         expect(await readFile(dynamicFile, "utf8")).toBe("dynamic");
-        SandboxManager.updateConfig(runtimeConfig);
+        SandboxManager.updateConfig(
+          withBashSandboxWritableRoots(expandedProfile, profile.writableRoots)
+            .runtimeConfig,
+        );
         const dynamicWriteAfterRevoke = await run(
           `printf revoked > ${shellQuote(revokedFile)}`,
         );
@@ -197,6 +206,20 @@ describe.skipIf(smokeUnavailable !== undefined)(
         const deniedRead = await run(`cat ${shellQuote(secretFile)}`);
         expect(deniedRead.exitCode).not.toBe(0);
         expect(deniedRead.output).not.toContain("credential-canary");
+
+        const deniedDirectoryRead = await run(
+          `cat ${shellQuote(deniedDirectoryFile)}`,
+        );
+        expect(deniedDirectoryRead.exitCode).not.toBe(0);
+        expect(deniedDirectoryRead.output).not.toContain(
+          "nested-credential-canary",
+        );
+        expect(() =>
+          withBashSandboxWritableRoots(profile, [
+            ...profile.writableRoots,
+            nestedWriteRoot,
+          ]),
+        ).toThrow("writable root overlaps denyRead");
 
         const protectedConfigWrite = await run(
           `printf replaced > ${shellQuote(protectedConfig)}`,
@@ -236,5 +259,147 @@ describe.skipIf(smokeUnavailable !== undefined)(
         await cleanupTestDirectory(root);
       }
     }, 20_000);
+
+    test.skipIf(process.platform !== "darwin")(
+      "prevents moving glob-denied directories through initial and dynamic write roots",
+      async () => {
+        const root = await setupTestDirectory("pi-bash-sandbox-glob", [
+          "workspace/private",
+          "output-a",
+          "scratch",
+        ]);
+        const workspace = join(root, "workspace");
+        const scratch = join(root, "scratch");
+        const denied = join(workspace, "private");
+        const secret = join(denied, "secret.txt");
+        try {
+          await writeFile(secret, "glob-secret-canary");
+          for (const dynamic of [false, true]) {
+            const profile = await buildBashSandboxProfile(workspace, scratch, {
+              network: { allowedDomains: [], deniedDomains: [] },
+              filesystem: {
+                denyRead: [join(workspace, "priv*")],
+                allowWrite: [
+                  join(root, "output-*/*"),
+                  ...(dynamic ? [] : [denied]),
+                ],
+                denyWrite: [],
+              },
+            });
+            const expanded = dynamic
+              ? withBashSandboxWritableRoots(profile, [
+                  ...profile.writableRoots,
+                  denied,
+                ])
+              : profile;
+            await SandboxManager.initialize(
+              expanded.runtimeConfig,
+              async () => false,
+              false,
+            );
+            const run = sandboxRunner(workspace, scratch);
+            const allowedWrite = await run(
+              `printf allowed > ${shellQuote(join(root, "output-a/canary"))}`,
+            );
+            expect(allowedWrite).toMatchObject({ exitCode: 0 });
+            const read = await run(`cat ${shellQuote(secret)}`);
+            const move = await run(
+              `mv ${shellQuote(denied)} ${shellQuote(join(workspace, "renamed"))}`,
+            );
+            expect(read.exitCode).not.toBe(0);
+            expect(move.exitCode).not.toBe(0);
+            await SandboxManager.reset();
+          }
+        } finally {
+          await SandboxManager.reset().catch(() => {});
+          await cleanupTestDirectory(root);
+        }
+      },
+      20_000,
+    );
+
+    test.skipIf(!commandAvailable("curl"))(
+      "does not inherit host Java options or the host HTTP proxy",
+      async () => {
+        const root = await setupTestDirectory("pi-bash-sandbox-ambient-env", [
+          "workspace",
+          "scratch",
+        ]);
+        const workspace = join(root, "workspace");
+        const scratch = join(root, "scratch");
+        const javaMarker = "ambient-java-canary";
+        const proxyMarker = "ambient-proxy-canary";
+        const originMarker = "local-origin-canary";
+        const env = {
+          JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS,
+          HTTP_PROXY: process.env.HTTP_PROXY,
+          HTTPS_PROXY: process.env.HTTPS_PROXY,
+          NO_PROXY: process.env.NO_PROXY,
+        };
+        let proxyCalls = 0;
+        let proxy: ReturnType<typeof Bun.serve> | undefined;
+        let origin: ReturnType<typeof Bun.serve> | undefined;
+        try {
+          proxy = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => {
+              proxyCalls += 1;
+              return new Response(proxyMarker);
+            },
+          });
+          origin = Bun.serve({
+            hostname: "127.0.0.1",
+            port: 0,
+            fetch: () => new Response(originMarker),
+          });
+          const target = "0.0.0.0";
+          process.env.JAVA_TOOL_OPTIONS = `-Dpi.srt.test=${javaMarker}`;
+          process.env.HTTP_PROXY = `http://${proxyMarker}:test@127.0.0.1:${proxy.port}`;
+          process.env.HTTPS_PROXY = process.env.HTTP_PROXY;
+          process.env.NO_PROXY = "";
+
+          const { runtimeConfig } = await buildBashSandboxProfile(
+            workspace,
+            scratch,
+            {
+              network: { allowedDomains: [target], deniedDomains: [] },
+              filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+            },
+          );
+          await SandboxManager.initialize(
+            runtimeConfig,
+            async () => false,
+            false,
+          );
+          const run = sandboxRunner(workspace, scratch);
+          const java = await run('printf "%s" "$JAVA_TOOL_OPTIONS"');
+          const http = await run(
+            `curl -q --noproxy '' -fsS --max-time 4 http://${target}:${origin.port}`,
+          );
+          expect({
+            javaExitCode: java.exitCode,
+            inheritedJavaOptions: java.output.includes(javaMarker),
+            http,
+            proxyCalls,
+          }).toEqual({
+            javaExitCode: 0,
+            inheritedJavaOptions: false,
+            http: { exitCode: 0, output: originMarker },
+            proxyCalls: 0,
+          });
+        } finally {
+          for (const [name, value] of Object.entries(env)) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+          }
+          proxy?.stop(true);
+          origin?.stop(true);
+          await SandboxManager.reset().catch(() => {});
+          await cleanupTestDirectory(root);
+        }
+      },
+      20_000,
+    );
   },
 );

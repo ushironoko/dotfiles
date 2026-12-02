@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { symlink, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
 import type {
   SandboxAskCallback,
@@ -15,6 +17,7 @@ import {
   BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS,
   buildBashSandboxProfile,
   type BashSandboxProfile,
+  withBashSandboxWritableRoots,
 } from "../../pi/extensions/pi-harness/features/bash-sandbox/profile";
 import {
   buildControlledBashEnv,
@@ -24,11 +27,13 @@ import {
 } from "../../pi/extensions/pi-harness/features/bash-sandbox/runtime";
 import {
   DEFAULT_BASH_SANDBOX_CONFIG,
+  type BashSandboxConfig,
   type HarnessConfig,
 } from "../../pi/extensions/pi-harness/config";
 import type { PermissionAuditIntegration } from "../../pi/extensions/pi-harness/features/permission-audit";
 import type { PermissionAuditStage } from "../../pi/extensions/pi-harness/features/permission-audit/model";
 import { resolvePaths } from "../../pi/extensions/pi-harness/lib/paths";
+import { cleanupTestDirectory, setupTestDirectory } from "../test-helpers";
 import { createFakePi } from "./fake-pi";
 
 const config = (): HarnessConfig => ({
@@ -46,6 +51,14 @@ const config = (): HarnessConfig => ({
   trust: { trustedRoots: [] },
   paths: resolvePaths("/tmp/pi-bash-sandbox-test-home"),
   bashSandbox: structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
+});
+
+const configWithReadDeny = (
+  denyRead: string,
+  allowWrite: string[] = [],
+): BashSandboxConfig => ({
+  network: { allowedDomains: [], deniedDomains: [] },
+  filesystem: { denyRead: [denyRead], allowWrite, denyWrite: [] },
 });
 
 const profile = (cwd = "/repo"): BashSandboxProfile => ({
@@ -198,7 +211,7 @@ describe("Bash sandbox profile", () => {
       undefined,
       {
         home: "/home/test",
-        canonicalize: async (path) => path,
+        canonicalize: (path) => path,
         discoverProject: async (_cwd, options) => {
           discoveryTimeoutMs = options?.timeoutMs;
           return {
@@ -251,7 +264,7 @@ describe("Bash sandbox profile", () => {
       sandboxConfig,
       undefined,
       {
-        canonicalize: async (path) => {
+        canonicalize: (path) => {
           if (
             path === "/tmp/missing-parent/worktrees" ||
             path === "/tmp/missing-parent"
@@ -276,6 +289,144 @@ describe("Bash sandbox profile", () => {
     );
   });
 
+  test("rejects initial and dynamic writes into denied directories through either spelling", async () => {
+    const root = await setupTestDirectory("pi-bash-sandbox-overlap", [
+      "workspace/private/nested",
+      "workspace/private-sibling",
+      "scratch",
+    ]);
+    try {
+      const workspace = join(root, "workspace");
+      const denied = join(workspace, "private");
+      const alias = join(root, "alias");
+      const scratch = join(root, "scratch");
+      const sibling = join(workspace, "private-sibling");
+      await symlink(denied, alias);
+      const build = (denyRead: string, allowWrite: string[] = []) =>
+        buildBashSandboxProfile(
+          workspace,
+          scratch,
+          configWithReadDeny(denyRead, allowWrite),
+        );
+
+      const safe = await build(alias, [sibling]);
+      expect(safe.runtimeConfig.filesystem.denyRead).toEqual([alias]);
+      expect(
+        withBashSandboxWritableRoots(safe, [
+          workspace,
+          scratch,
+          sibling,
+          join(workspace, "private-extra", "future"),
+        ]).runtimeConfig.filesystem.denyRead,
+      ).toEqual([alias]);
+
+      for (const [denyRead, writable] of [
+        [denied, denied],
+        [denied, join(denied, "nested")],
+        [alias, join(denied, "nested")],
+        [denied, join(alias, "missing", "nested")],
+        [join(alias, "missing"), join(denied, "missing", "nested")],
+      ] as const) {
+        await expect(build(denyRead, [writable])).rejects.toThrow(
+          "writable root overlaps denyRead",
+        );
+        const current = await build(denyRead);
+        expect(() =>
+          withBashSandboxWritableRoots(current, [
+            ...current.writableRoots,
+            writable,
+          ]),
+        ).toThrow("writable root overlaps denyRead");
+      }
+      await expect(
+        buildBashSandboxProfile(denied, scratch, configWithReadDeny(denied)),
+      ).rejects.toThrow("writable root overlaps denyRead");
+      await expect(
+        buildBashSandboxProfile(workspace, denied, configWithReadDeny(denied)),
+      ).rejects.toThrow("writable root overlaps denyRead");
+    } finally {
+      await cleanupTestDirectory(root);
+    }
+  });
+
+  test("keeps verified writable directory names literal even when they contain glob characters", async () => {
+    const root = await setupTestDirectory("pi-bash-sandbox-literal", [
+      "release[stable]",
+      "output[stable]",
+      "scratch",
+    ]);
+    try {
+      const workspace = join(root, "release[stable]");
+      const output = join(root, "output[stable]");
+      const current = await buildBashSandboxProfile(
+        workspace,
+        join(root, "scratch"),
+        {
+          network: { allowedDomains: [], deniedDomains: [] },
+          filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+        },
+      );
+      expect(current.runtimeConfig.filesystem.allowWrite).toContainEqual({
+        path: current.cwd,
+        literal: true,
+      });
+      const updated = withBashSandboxWritableRoots(current, [
+        ...current.writableRoots,
+        output,
+      ]);
+      expect(updated.runtimeConfig.filesystem.allowWrite).toContainEqual({
+        path: output,
+        literal: true,
+      });
+    } finally {
+      await cleanupTestDirectory(root);
+    }
+  });
+
+  test("fails closed on dangling links, symlink loops, and non-directory ancestors", async () => {
+    const root = await setupTestDirectory("pi-bash-sandbox-invalid-paths", [
+      "workspace",
+      "scratch",
+    ]);
+    try {
+      const workspace = join(root, "workspace");
+      const scratch = join(root, "scratch");
+      const dangling = join(root, "dangling");
+      const loop = join(root, "loop");
+      const file = join(root, "file");
+      const allowedDeny = join(root, "private");
+      await symlink(join(root, "absent"), dangling);
+      await symlink(loop, loop);
+      await writeFile(file, "marker");
+
+      const current = await buildBashSandboxProfile(
+        workspace,
+        scratch,
+        configWithReadDeny(allowedDeny),
+      );
+      for (const path of [dangling, loop, file].map((p) => join(p, "child"))) {
+        await expect(
+          buildBashSandboxProfile(workspace, scratch, configWithReadDeny(path)),
+        ).rejects.toThrow();
+        await expect(
+          buildBashSandboxProfile(
+            workspace,
+            scratch,
+            configWithReadDeny(allowedDeny, [path]),
+          ),
+        ).rejects.toThrow();
+        expect(() =>
+          withBashSandboxWritableRoots(current, [
+            ...current.writableRoots,
+            path,
+          ]),
+        ).toThrow();
+      }
+    } finally {
+      await cleanupTestDirectory(root);
+    }
+  });
+
   test("fails closed when project or Git common-dir discovery is unavailable", async () => {
     await expect(
       buildBashSandboxProfile(
@@ -284,7 +435,7 @@ describe("Bash sandbox profile", () => {
         structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
         undefined,
         {
-          canonicalize: async (path) => path,
+          canonicalize: (path) => path,
           discoverProject: async () => ({
             kind: "unavailable",
             reason: "test failure",
@@ -301,7 +452,7 @@ describe("Bash sandbox profile", () => {
         structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
         undefined,
         {
-          canonicalize: async (path) => path,
+          canonicalize: (path) => path,
           discoverProject: async () => ({
             kind: "git",
             cwd: "/repo",

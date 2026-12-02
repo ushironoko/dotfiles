@@ -26,7 +26,7 @@ child-process behavior): `tests/fixtures/pi-harness/raw/`.
 
 ```bash
 bun install --frozen-lockfile                           # reproducible local baseline
-bun install -g @earendil-works/pi-coding-agent@1.6.0   # install the same version as the local baseline
+bun install -g @earendil-works/pi-coding-agent@1.7.0   # install the same version as the local baseline
 bun run src/index.ts install                            # deploys the symlinks
 pi                                                      # /login → provider of choice
 bun run check:pi-compat                                 # compile + offline real-pi RPC smoke
@@ -43,16 +43,16 @@ when its public declarations compile the self-contained extensions and its real
 CLI passes the isolated RPC probe. `check:pi-version` remains as a
 backward-compatible alias for `check:pi-compat`.
 
-The 1.6.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
+The 1.7.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
 `pi-schema` comes from the exact dependencies of `pi-ai` and
 `pi-agent-core`. The coding agent still depends on TypeBox. Global discovery
 captures `pi-schema` and `chord` when the installed manifests require them.
 Pi 1.0.4 requires `chord`, and Pi 1.6.0 can have it installed globally without
 using it in the active Pi package cohort.
 
-The full compatibility check passes on Pi 1.6.0, including public declaration
-compilation and the isolated RPC probe. Renderers accept cached readonly output,
-and custom-message starts do not run user-prompt hooks or inherit skill grants.
+The baseline is checked with TypeScript declaration compilation and an isolated
+real-Pi RPC probe. Renderers accept cached readonly output, and custom-message
+starts do not run user-prompt hooks or inherit skill grants.
 
 Use the global install command above only for a fresh installation. For upgrades,
 update the local exact pins, run `bun install`, then `bun run update:pi` so every

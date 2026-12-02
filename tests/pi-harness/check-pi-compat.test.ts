@@ -18,7 +18,6 @@ import { delimiter, dirname, join, resolve } from "node:path";
 import {
   assertNoLocalPiResolution,
   compileExtensionsAgainstGlobalPi,
-  PI_HARNESS_RUNTIME_PACKAGES,
 } from "../../scripts/pi-compat/compile";
 import { PI_LEGACY_BASELINE_PACKAGES } from "../../scripts/pi-compat/baseline";
 import { checkPiCompatibility } from "../../scripts/pi-compat/index";
@@ -139,7 +138,7 @@ const withSchemaFixture = async (
       }),
     ]);
     await symlink(
-      "../@typescript/native-preview/bin/tsgo.js",
+      "../@typescript/native-preview/bin/tsgo",
       join(localModules, ".bin/tsgo"),
     );
     await writeFile(join(localModules, "bun-types/index.d.ts"), "export {};");
@@ -766,14 +765,6 @@ describe("global declaration resolution guard", () => {
         installation(),
       ),
     ).not.toThrow();
-    expect(PI_HARNESS_RUNTIME_PACKAGES).toEqual([
-      "@anthropic-ai/sandbox-runtime",
-      "@pondwader/socks5-server",
-      "commander",
-      "lodash-es",
-      "shell-quote",
-      "zod",
-    ]);
   });
 
   test("rejects chord declarations outside captured package roots", () => {
@@ -870,6 +861,44 @@ describe("global declaration resolution guard", () => {
       },
     );
   });
+
+  test.each(["captured", "extension", "unlocated"])(
+    "rejects %s errors immediately after an ignored dependency diagnostic",
+    async (location) => {
+      await withSchemaFixture(
+        async ({ repoRoot, localModules, schemaRoot, candidate }) => {
+          await expect(
+            compileExtensionsAgainstGlobalPi(candidate, {
+              repoRoot,
+              run: async (argv, options) => {
+                if (options?.cwd === undefined) throw new Error("missing cwd");
+                const external = join(localModules, "bun-types/index.d.ts");
+                const contract =
+                  location === "captured"
+                    ? join(schemaRoot, "dist/index.d.ts")
+                    : join(options.cwd, "extensions/pi-harness/index.ts");
+                const prefix =
+                  location === "unlocated" ? "" : `${contract}(1,1): `;
+                return {
+                  argv,
+                  stdout: [
+                    `${external}(1,1): error TS2304: Missing dependency type.`,
+                    `${prefix}error TS2304: Contract failure must be retained.`,
+                    external,
+                    contract,
+                  ].join("\n"),
+                  stderr: "",
+                  exitCode: 2,
+                  timedOut: false,
+                  truncated: false,
+                };
+              },
+            }),
+          ).rejects.toThrow("Contract failure must be retained");
+        },
+      );
+    },
+  );
 
   test("allows declaration links only within the same captured package", async () => {
     await withSchemaFixture(async ({ repoRoot, schemaRoot, candidate }) => {

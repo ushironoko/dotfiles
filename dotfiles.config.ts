@@ -195,13 +195,8 @@ export default defineConfig({
       type: "directory",
     },
     {
-      source: "./node_modules/lodash-es",
-      target: "~/.pi/agent/node_modules/lodash-es",
-      type: "directory",
-    },
-    {
-      source: "./node_modules/shell-quote",
-      target: "~/.pi/agent/node_modules/shell-quote",
+      source: "./node_modules/node-forge",
+      target: "~/.pi/agent/node_modules/node-forge",
       type: "directory",
     },
     {

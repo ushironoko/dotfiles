@@ -24,8 +24,7 @@ export const PI_HARNESS_RUNTIME_PACKAGES = [
   "@anthropic-ai/sandbox-runtime",
   "@pondwader/socks5-server",
   "commander",
-  "lodash-es",
-  "shell-quote",
+  "node-forge",
   "zod",
 ] as const;
 
@@ -252,14 +251,14 @@ export const compileExtensionsAgainstGlobalPi = async (
     }
     const diagnosticText = diagnostics.join("\n").trim();
     const contractDiagnostics = diagnosticText
-      .split(/\r?\n\r?\n/)
+      .split(/\r?\n(?=(?:.+\(\d+,\d+\): )?error TS\d+:)/)
       .filter((diagnostic) => {
         const file = locatedDiagnostic.exec(diagnostic)?.[1];
         return !file || !externalDeclarations.has(resolve(tempRoot, file));
       })
       .join("\n\n");
     const ignoredDependencyErrors =
-      result.exitCode === 2 && diagnosticText !== "";
+      (result.exitCode === 1 || result.exitCode === 2) && diagnosticText !== "";
     if (
       result.timedOut ||
       result.truncated ||
@@ -270,6 +269,7 @@ export const compileExtensionsAgainstGlobalPi = async (
       let reason = "";
       if (result.timedOut) reason = " (timed out)";
       else if (result.truncated) reason = " (output truncated)";
+      else if (result.exitCode !== 0) reason = ` (exit ${result.exitCode})`;
       throw new Error(
         `global pi declaration contract failed${reason}:\n${contractDiagnostics}${result.stderr}`,
       );

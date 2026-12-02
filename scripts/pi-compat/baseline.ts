@@ -76,12 +76,7 @@ export interface PiBaselineResult {
 }
 
 const readJsonc = async <T>(path: string): Promise<T> => {
-  // Bun 1.3 exposes JSONC at runtime; the repository's intentionally pinned
-  // Bun 1.2 type package does not declare it yet.
-  const { JSONC } = Bun as unknown as {
-    JSONC: { parse(source: string): unknown };
-  };
-  return JSONC.parse(await readFile(path, "utf8")) as T;
+  return Bun.JSONC.parse(await readFile(path, "utf8")) as T;
 };
 
 const versionFromLockEntry = (
