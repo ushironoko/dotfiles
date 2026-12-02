@@ -67,7 +67,12 @@ const runCommand = async (
 };
 
 const runGit = async (args: string[], cwd?: string): Promise<CommandResult> => {
-  const result = await runCommand(["git", ...args], { cwd });
+  const result = await runCommand(
+    ["git", "-c", "commit.gpgSign=false", ...args],
+    {
+      cwd,
+    },
+  );
   if (result.exitCode !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
   }

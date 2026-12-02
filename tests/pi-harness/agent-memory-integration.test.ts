@@ -42,7 +42,7 @@ describe("agent memory real bit-notes integration", () => {
     await git(main, "config", "user.email", "memory@example.invalid");
     await writeFile(join(main, "README.md"), "fixture\n", "utf8");
     await git(main, "add", "README.md");
-    await git(main, "commit", "-m", "fixture");
+    await git(main, "commit", "--no-gpg-sign", "-m", "fixture");
     await git(main, "worktree", "add", "-b", "memory-linked", linked);
 
     const trust = { trustedRoots: [main] };

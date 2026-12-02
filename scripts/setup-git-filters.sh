@@ -23,16 +23,24 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-git config filter.codex-scrub.clean "awk -f codex/scrub-config.awk"
-git config filter.codex-scrub.smudge "cat"
-git config filter.codex-scrub.required true
+set_local_config() {
+  local key=$1 value=$2 current
+  if current=$(git config --local --get-all "$key" && printf '.') &&
+    [[ $current == "$value"$'\n.' ]]; then
+    return 0
+  fi
+  git config --local "$key" "$value"
+}
 
-git config filter.claude-scrub.clean "bun claude/scrub-settings.ts"
-git config filter.claude-scrub.smudge "cat"
-git config filter.claude-scrub.required true
+configure_filter() {
+  local driver=$1 clean=$2
+  set_local_config "filter.$driver.clean" "$clean"
+  set_local_config "filter.$driver.smudge" cat
+  set_local_config "filter.$driver.required" true
+}
 
-git config filter.pi-scrub.clean "bun pi/scrub-settings.ts"
-git config filter.pi-scrub.smudge "cat"
-git config filter.pi-scrub.required true
+configure_filter codex-scrub "awk -f codex/scrub-config.awk"
+configure_filter claude-scrub "bun claude/scrub-settings.ts"
+configure_filter pi-scrub "bun pi/scrub-settings.ts"
 
 echo "codex-scrub, claude-scrub, and pi-scrub git filters configured for $repo_root"

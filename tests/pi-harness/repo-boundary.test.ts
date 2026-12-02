@@ -118,6 +118,7 @@ describe("validateCwdInSameRepo", () => {
         "-c",
         "user.email=pi-harness@example.test",
         "commit",
+        "--no-gpg-sign",
         "-qm",
         "initial",
       ],

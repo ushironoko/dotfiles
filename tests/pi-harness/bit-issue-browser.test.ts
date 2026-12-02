@@ -229,7 +229,7 @@ describe("bit issue CLI adapter", () => {
     });
     await fs.writeFile(join(repository, "README.md"), "test\n");
     await execFileAsync("git", ["add", "README.md"], { cwd: repository });
-    await execFileAsync("git", ["commit", "-qm", "initial"], {
+    await execFileAsync("git", ["commit", "--no-gpg-sign", "-qm", "initial"], {
       cwd: repository,
     });
     await execFileAsync("git", ["worktree", "add", "-qb", "linked", linked], {

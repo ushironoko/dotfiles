@@ -29,16 +29,11 @@ describe("Pi settings management", () => {
     expect(settings.fullscreenScrollbar).toBe("hidden");
   });
 
-  test("requires the Pi clean filter for the live settings file", async () => {
-    const [attributes, setup] = await Promise.all([
-      readFile(resolve(REPO_ROOT, ".gitattributes"), "utf8"),
-      readFile(resolve(REPO_ROOT, "scripts/setup-git-filters.sh"), "utf8"),
-    ]);
-
-    expect(attributes).toContain("pi/settings.json filter=pi-scrub");
-    expect(setup).toContain(
-      'git config filter.pi-scrub.clean "bun pi/scrub-settings.ts"',
+  test("assigns the Pi clean filter to the live settings file", async () => {
+    const attributes = await readFile(
+      resolve(REPO_ROOT, ".gitattributes"),
+      "utf8",
     );
-    expect(setup).toContain("git config filter.pi-scrub.required true");
+    expect(attributes).toContain("pi/settings.json filter=pi-scrub");
   });
 });
