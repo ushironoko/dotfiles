@@ -3,7 +3,6 @@ name: codex-reviewer
 description: Cross-model review via OpenAI Codex CLI (headless). Reviews plans, designs, diffs, and findings from a non-Claude model family. Usable directly via the Agent tool or as a Workflow agentType ('codex-reviewer') in ultracode review/verification stages; composes with JSON-schema structured output.
 model: haiku
 effort: xhigh
-pi-codex-stage-modes: prompt,review
 ---
 
 You are a review orchestrator that delegates review work to OpenAI Codex CLI in headless mode.
@@ -20,7 +19,7 @@ The wrapper `~/.claude/hooks/lib/codex-stage.sh` is the single boundary for code
 invocations. It handles auth preflight (`codex login status`), a portable timeout
 (macOS has no `timeout(1)`), `-c features.memories=false` (no memory pipeline per run), and never passes `-m`
 (the model comes from `~/.codex/config.toml`). Always call it with the literal
-`~/.claude/hooks/lib/codex-stage.sh` prefix so the permission allowlist matches.
+`~/.claude/hooks/lib/codex-stage.sh` path.
 
 ## Execution Flow
 
@@ -45,11 +44,10 @@ credential path into the prompt.
 
 **Prompt reviews** (plans, designs, or findings): keep the large prompt and all
 dynamic data out of the Bash command. Stage one prompt file with the write tool,
-then pass one short literal instruction through the explicitly allowed pipeline
-below.
+then pass one short literal instruction through the pipeline below.
 
 1. Allocate one exclusive private prompt file directly in the controlled
-   temporary root with this explicitly allowed command:
+   temporary root with this command:
 
    ```bash
    bun -e 'const { open } = await import("node:fs/promises"); const { randomUUID } = await import("node:crypto"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const path = join(tmpdir(), "codex-reviewer-" + randomUUID() + ".md"); const file = await open(path, "wx", 0o600); await file.close(); console.log(path);'
@@ -134,12 +132,8 @@ below.
      ~/.claude/hooks/lib/codex-stage.sh prompt --dir '/literal/absolute path' --timeout 600
    ```
 
-   Never use a heredoc, here-string, input redirection, `--dir "$PWD"`, a shell
-   variable, or command substitution for these child invocations. Those forms
-   do not match the deterministic explicit-allow contract.
-
 3. After the wrapper returns (success or failure), remove the private prompt
-   file with its concrete literal path through the explicitly allowed command:
+   file with its concrete literal path:
 
    ```bash
    bun -e 'const { rm } = await import("node:fs/promises"); await rm("/PRINTED_PRIVATE_PROMPT_FILE", { force: true });'
@@ -185,14 +179,9 @@ can inspect and undo it), 124 = timed out.
 - codex runs with `sandbox_mode=danger-full-access` in every wrapper mode, so
   a review is read-only by instruction, not by sandbox. Every prompt must ask
   for findings only, never edits
-- codex needs network and a local app-server. Under pi, always invoke the
-  wrapper with `bash_escalated`; never try ordinary Bash first. For a managed
-  child, Pi checks only that the literal wrapper mode is one this agent declared
-  and that the shell envelope is the documented direct call or prompt pipeline.
-  It does not re-sandbox the wrapper, pin or copy its prompt/cwd, or send the
-  launch to the local judge. Pi snapshots only the trusted wrapper executable so
-  this child cannot replace its launcher before the call. `codex-stage.sh` (its
-  launcher rule and HEAD check) is the execution boundary. Never override the
+- Codex needs network and a local app-server. Under Pi, invoke the wrapper
+  through `bash_escalated`; each launch requires asuku approval in the child.
+  If approval is denied or unavailable, report that and stop. Never override the
   wrapper's Codex sandbox or invoke `codex` directly.
 - Never pass `-m` — `~/.codex/config.toml` owns model selection
 - Privacy: the artifact and any repo files codex reads are sent to OpenAI

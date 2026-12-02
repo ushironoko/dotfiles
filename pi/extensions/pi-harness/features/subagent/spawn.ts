@@ -17,8 +17,7 @@ import { createChildProtocolParser } from "../child-runs/protocol";
 import {
   CHILD_PERMISSION_SIGNAL_ENV,
   formatChildPermissionSignal,
-} from "../permission-policy/block";
-import { CODEX_STAGE_CAPABILITY_ENV } from "../permission-policy/codex-stage-capability";
+} from "../../lib/tool-block";
 
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
 // Parser-protection ceiling: lines beyond this are dropped unparsed. Kept
@@ -95,7 +94,6 @@ interface SpawnAgentOptions {
   cwd: string;
   signal?: AbortSignal;
   /** Harness-owned, non-secret correlation fields for child audit records. */
-  auditEnv?: Readonly<Record<string, string>>;
   spawnFn?: SpawnFunction;
   onUpdate?: (text: string) => void;
   observe?: (observation: ChildObservation) => void;
@@ -281,7 +279,6 @@ const spawnAgent = async (
             env: sanitizeChildEnv(
               process.env,
               {
-                ...options.auditEnv,
                 PI_HARNESS_CHILD: "1",
                 [RESTRICTED_CHILD_TOOLS_ENV]:
                   agent.tools !== undefined && agent.tools.length > 0
@@ -293,12 +290,6 @@ const spawnAgent = async (
                   agent.tools,
                 ),
                 [CHILD_PERMISSION_SIGNAL_ENV]: permissionSignalToken,
-                ...(agent.codexStageModes === undefined
-                  ? {}
-                  : {
-                      [CODEX_STAGE_CAPABILITY_ENV]:
-                        agent.codexStageModes.join(","),
-                    }),
               },
               { cwd: options.cwd },
             ),

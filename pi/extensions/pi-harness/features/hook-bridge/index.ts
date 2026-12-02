@@ -3,8 +3,6 @@ import {
   interpretPostToolUse,
   interpretPreToolUse,
   interpretUserPromptSubmit,
-  parseHookJson,
-  type RawHookResult,
   makePostToolUseStdin,
   makePreToolUseStdin,
   makeUserPromptSubmitStdin,
@@ -20,25 +18,8 @@ import {
   readToolResultInput,
   selectMatchingSpecs,
 } from "./mapping";
-import type { PermissionBlockResult } from "../permission-policy/block";
-import {
-  PERMISSION_AUDIT_UNAVAILABLE_REASON,
-  type PermissionAuditIntegration,
-} from "../permission-audit/index";
+import type { PermissionBlockResult } from "../../lib/tool-block";
 import { buildRegistry, type BridgeHookSpec } from "./registry";
-
-const hookContinueReasonCode = (raw: RawHookResult): string => {
-  if (raw.timedOut) return "hook-timeout";
-  if (raw.exitCode !== 0) return "hook-nonzero-exit";
-  if (raw.stdout.trim() === "") return "hook-continue";
-  const output = parseHookJson(raw.stdout);
-  if (output === undefined) return "hook-malformed-output";
-  const permissionDecision = output.hookSpecificOutput?.permissionDecision;
-  return permissionDecision !== undefined &&
-    !["allow", "ask", "deny"].includes(permissionDecision)
-    ? "hook-unknown-permission-decision"
-    : "hook-continue";
-};
 
 export default function setupHookBridge(
   pi: PiLike,
@@ -48,8 +29,6 @@ export default function setupHookBridge(
     cwd?: string;
     env?: Record<string, string | undefined>;
     blockToolCall?: (reason: string) => PermissionBlockResult;
-    permissionAudit?: PermissionAuditIntegration;
-    auditPhase?: "preflight" | "remaining";
   },
 ): void {
   const fullRegistry = options?.registry ?? buildRegistry(config.paths);
@@ -67,24 +46,8 @@ export default function setupHookBridge(
     ctx.cwd ?? options?.cwd ?? process.cwd();
 
   pi.on("tool_call", async (event, ctx) => {
-    const audit =
-      event.toolName === "bash" ? options?.permissionAudit : undefined;
-    const auditPhase = options?.auditPhase ?? "remaining";
-    const signalAborted = (): boolean =>
-      ctx.signal !== undefined &&
-      "aborted" in ctx.signal &&
-      ctx.signal.aborted === true;
     const block = (reason: string): PermissionBlockResult =>
       options?.blockToolCall?.(reason) ?? { block: true, reason };
-    const finalizeBlock = async (
-      reasonCode: string,
-      reason: string,
-    ): Promise<PermissionBlockResult> => {
-      if (audit === undefined) return block(reason);
-      return (await audit.finalizeBlock(event.toolCallId, reasonCode))
-        ? block(reason)
-        : block(PERMISSION_AUDIT_UNAVAILABLE_REASON);
-    };
 
     try {
       const cwd = resolveCwd(ctx);
@@ -113,78 +76,23 @@ export default function setupHookBridge(
         if (outcome.kind === "block") {
           const reason =
             outcome.reason ?? "A PreToolUse hook blocked this tool call.";
-          audit?.addStage(event.toolCallId, {
-            type: "hook",
-            phase: auditPhase,
-            hookId: spec.id,
-            verdict: "deny",
-            reasonCode: "hook-deny",
-            reason,
-          });
-          return finalizeBlock("hook-deny", reason);
+          return block(reason);
         }
         if (outcome.kind === "ask") {
           const reason =
             outcome.reason ?? "A PreToolUse hook requires confirmation.";
-          audit?.addStage(event.toolCallId, {
-            type: "hook",
-            phase: auditPhase,
-            hookId: spec.id,
-            verdict: "ask",
-            reasonCode: "hook-ask",
-            reason,
-          });
           const confirmed = ctx.hasUI
             ? await ctx.ui.confirm("Hook permission request", reason, {
                 signal: ctx.signal,
               })
             : false;
-          let status: "not-shown" | "aborted" | "accepted" | "rejected";
-          if (!ctx.hasUI) status = "not-shown";
-          else if (signalAborted()) status = "aborted";
-          else if (confirmed) status = "accepted";
-          else status = "rejected";
-          audit?.addStage(event.toolCallId, {
-            type: "confirmation",
-            phase: auditPhase,
-            challengeSource: `hook:${spec.id}`,
-            status,
-            reasonCode: "hook-ask",
-            reason,
-          });
-          if (!confirmed || signalAborted()) {
-            return finalizeBlock("hook-ask", reason);
-          }
-          continue;
+          if (!confirmed || ctx.signal?.aborted === true) return block(reason);
         }
-        const reasonCode = hookContinueReasonCode(raw);
-        const reason =
-          outcome.reason ??
-          (reasonCode === "hook-continue"
-            ? undefined
-            : outcome.notify?.message);
-        audit?.addStage(event.toolCallId, {
-          type: "hook",
-          phase: auditPhase,
-          hookId: spec.id,
-          verdict: "continue",
-          reasonCode,
-          ...(reason === undefined ? {} : { reason }),
-        });
       }
 
       return undefined;
     } catch (error) {
-      const reason = `PreToolUse hook failed: ${String(error)}`;
-      audit?.addStage(event.toolCallId, {
-        type: "error",
-        component: "hook-bridge",
-        phase: auditPhase,
-        verdict: "error",
-        reasonCode: "hook-error",
-        message: String(error),
-      });
-      return finalizeBlock("hook-error", reason);
+      return block(`PreToolUse hook failed: ${String(error)}`);
     }
   });
 

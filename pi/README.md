@@ -128,23 +128,13 @@ is the no-extra-cost alternative for evaluation.
 
 ## Extension architecture
 
-The harness stays a single umbrella extension (`extensions/pi-harness/index.ts`)
-composing compatibility features in a fixed order. Bash audit starts first;
-the non-executing npm-script preflight may short-circuit next; permission-policy
-then remains the mandatory safety floor before the remaining hook-bridge
-features. Permission handlers evaluate the original command. Only after they
-pass is ordinary Bash replaced with an OS-sandbox wrapper and the audit record
-released to controlled execution. The managed Codex exception instead replaces
-only the already-validated wrapper token with a private read-only snapshot of
-that wrapper's bytes. The preflight uses `/bin/bash` with a fixed root-owned
-system `PATH`, never the repository-influenced inherited path. The
-`hearth-tools` extension is separate so native-addon preflight cannot partially
-initialize the permission/audit extension. It replaces pi's `read`, `write`,
-`edit`, `bash`, and `grep` execution while preserving their public schemas and
-built-in renderers. The narrowly scoped `codex-web` extension is separate
-because it owns provider credentials and network traffic rather than harness
-lifecycle compatibility. Harness
-feature toggles live in `~/.pi/agent/pi-harness.local.json` (machine-local):
+The umbrella extension (`extensions/pi-harness/index.ts`) composes the hook
+bridge, Bash OS sandbox, and asuku confirmation bridge with the other harness
+features. `hearth-tools` is a separate extension that replaces the execution of
+pi's `read`, `write`, `edit`, `bash`, and `grep` while preserving their public
+schemas and built-in renderers. `codex-web` is separate because it owns provider
+credentials and network traffic. Feature toggles live in the machine-local
+`~/.pi/agent/pi-harness.local.json`:
 
 ```json
 {
@@ -160,14 +150,6 @@ feature toggles live in `~/.pi/agent/pi-harness.local.json` (machine-local):
 }
 ```
 
-The optional Codex Bash permission judge is disabled until the same machine-local
-file pins a canonical absolute Codex executable path and its lowercase SHA-256.
-It executes only that file in a private, minimal environment with an auth-only
-CODEX_HOME, a deny-root/read-one-workspace/no-network permission profile, pinned
-model metadata, and a model-visible isolation attestation. See
-[`CODEX_PERMISSION_JUDGE.md`](./CODEX_PERMISSION_JUDGE.md) for setup, threat
-boundary, upgrade procedure, and live qualification.
-
 `trustedRoots` gates repository-defined command hooks and project-memory access
 where applicable — fail-closed, symlink-resolved. When an
 interactive parent pi starts in an untrusted Git repository, the harness asks
@@ -181,7 +163,8 @@ session. Denial, non-interactive modes, child processes, non-Git directories,
 and validation failures leave the configuration unchanged.
 
 Child pi processes spawned by subagent/workflow receive `PI_HARNESS_CHILD=1`
-and keep only the safety layer (no recursion, no duplicate notifications).
+and keep the sandbox and asuku approvals without recursive orchestration or
+duplicate completion notifications.
 
 ## Project memory
 
@@ -265,7 +248,7 @@ in-flight plans/tasks/progress; project memory stores only distilled durable
 facts, decisions, constraints, feedback, and references. Use
 `/skill:project-memory` for recall-before-put, no-op, and content-safety rules.
 
-## Bash auto-mode effect boundary
+## Bash OS sandbox and approvals
 
 Ordinary `bash` and user `!`/`!!` commands always execute inside
 `@anthropic-ai/sandbox-runtime`: macOS Seatbelt or Linux bubblewrap. The
@@ -277,8 +260,10 @@ Initialization, dependency, profile-discovery, provider-attachment, and wrapper
 failures block ordinary Bash; there is no unsandboxed fallback.
 
 The default writable scope is the active verified worktree, its canonical Git
-common directory, and session scratch. The common directory's Git config and
-hooks remain explicitly denied even for linked worktrees. Credential stores are
+common directory, and session scratch. The sandbox denies writes to Git's
+shared config and hooks and to each verified worktree's `config.worktree`.
+Linked worktrees must have an administrative backlink to their own `.git`
+file before receiving write access. Credential stores are
 denied for reads; harness settings/hooks and agent configuration are denied for
 writes. Network is allowlist-only. The checked-in global profile permits
 `api.github.com` and `github.com`; this applies to every ordinary sandboxed
@@ -314,118 +299,20 @@ globs. Linux requires `bubblewrap`, `socat`, and `ripgrep`; macOS uses the
 built-in Seatbelt facility and requires `ripgrep`. The weaker nested Linux mode
 is disabled.
 
-This is an **effect boundary**, not semantic proof that opaque code is benign.
-Code admitted to ordinary Bash may freely and irreversibly mutate every
-configured writable root and communicate with every allowlisted or
-session-approved host. Visible destructive writes, Git/ref/history destruction,
-credential handling, uploads, deploy/publish, and persistence still reach the
-semantic policy/classifier. Parser uncertainty alone (`eval`, heredocs,
-generated scripts, interpreters, package runners, safe redirection, or compound
-syntax) is residual because OS enforcement contains its effects. If the Codex
-judge is explicitly disabled, those parser-only residuals return to interactive
-confirmation and block without UI instead of becoming less restrictive.
+The sandbox limits effects, not intent. Ordinary Bash is not classified by
+command text: it can make destructive changes inside its writable roots or
+send data to allowed hosts. Pi does not keep a separate command approval log
+or aggregate approval records. Normal Pi session history is unchanged.
 
-`bash_escalated` is the only explicit sandbox escape. It is intended only when
-the requested operation genuinely needs an effect blocked by ordinary Bash.
-Calls normally ignore configured/skill automatic allows, bypass the ALLOW
-cache, and require a fresh Codex classifier ALLOW; any other outcome confirms
-with an interactive user or blocks in no-UI children. The one managed-child
-exception is a literal `codex-stage.sh` launch whose mode was declared by the
-trusted Codex agent definition. Pi admits that call before project discovery or
-the model judge and does not wrap it in Pi's OS sandbox, copy/pin its staged
-files, or constrain its wrapper arguments. It snapshots only the trusted
-wrapper executable into a private read-only file at child startup, preventing
-the child from replacing the home symlink before its authorized launch; the
-wrapper token changes, while every Codex argument remains intact. If that
-snapshot cannot be created, Pi disables the managed capability but still
-registers the normal fail-closed permission policy. `codex-stage.sh` (which
-runs Codex with full access, forbids history writes and exits 17 when HEAD
-moves) and the workflow isolation/write-scope contracts are authoritative. The wrapper rejects
-sandbox-external `--out` files and validates timeout/retry controls before shell
-arithmetic. Pi still rejects an undeclared mode or a shell envelope containing
-substitutions, redirects, extra commands, or a non-literal wrapper. Hard-denied
-relay/import commands remain denied before both execution paths.
-
-The safety layer includes a default-on Codex CLI fallback for Bash commands
-that remain ambiguous after deterministic routing. It invokes
-`gpt-5.6-luna` with low reasoning through bounded `codex exec`. Each call uses
-an empty private temporary cwd, a higher-priority classifier instructions file,
-approval disabled, ephemeral state, ignored user config/rules, strict config,
-a read-only sandbox, explicit disablement of tool-capable features, and a
-strict JSON output schema. Known risky shapes require confirmation before Codex. Stdin-only
-`head -N` and project-bounded `rg --no-config` are approved mechanically; rg
-operands may be relative or absolute inside any verified worktree of the active
-repository, may be missing when their nearest existing ancestor remains inside
-one, and may use a narrow basename-only literal `*` glob after every current
-match is verified as both in-bounds and non-option-like. Exact `/dev/null`
-output sinks are non-persistent rather than file-write prompts.
-
-Other Git reads remain residual because repository/global helper configuration
-can execute programs. A literal single-command `git -C` status/diff/log/show
-reaches that same residual judge path only after the effective cwd is verified
-inside a listed same-repository worktree; tilde-prefixed and `..`-containing
-location spellings remain unverified, and unverified locations still ask before
-Codex. Residual commands use a bounded stdin JSON envelope containing the
-command, raw current-turn task text, authenticated same-turn assistant text,
-preceding
-tool names plus success/failure status, the latest successful same-turn bundled
-`AskUserQuestion` result when its provenance is verified and its complete JSON
-string fits within 2 KiB, and locally verified cwd/project/worktree context.
-Over-limit answers are omitted rather than partially retained. No other tool
-output content/details is placed in the initial prompt. The Ask result is
-untrusted evidence of the user's specific choice, not blanket approval and
-never an override of the safety gate. Assistant thinking, tool arguments,
-expanded skills, prior-turn conversation, remotes, and environment values are
-excluded. One cumulative 1,000 ms local discovery deadline covers async child-
-env sanitization, Git probing, per-root registered-worktree/common-dir
-validation, and path canonicalization before each fallback/cache lookup.
-
-Queued expanded inputs without an exact delivery match become uncorrelated and
-cannot reuse or populate the `ALLOW` cache; ANSI-C shell words are fixed at the
-deterministic ask floor. A missing CLI, authentication/account failure, timeout,
-non-zero exit, oversized output, invalid UTF-8, or malformed schema never
-allows a command. An unavailable judge asks in interactive sessions and blocks
-in child/non-UI sessions; set `permissionJudge.enabled` to `false` for the
-previous rule-only behavior. Existing broad explicit grants still bypass the
-fallback by design except for helper-capable Git reads and `rg` reads that have
-not independently satisfied the no-config/canonical-path conditions. Live
-inference consumes Codex quota or paid tokens; successful contextual ALLOW
-results are cached for five minutes, while escalated calls remain live.
-
-The safety layer also writes an always-on, versioned permission audit record for
-every Bash call it observes, in parent and pi-harness child processes. One JSONL
-record combines npm preflight, deterministic route/basis, verified project and
-worktree scope, the `sandboxed|escalated` execution mode and profile fingerprint
-(no profile paths), Codex backend/model/reasoning/policy metadata,
-safety/relevance gates and cache source, later hook stages, confirmation
-outcome, and the final
-pi-harness boundary disposition.
-ALLOW or an accepted ASK is not released unless that record append succeeds;
-an unavailable sink blocks the command. These records intentionally retain the
-raw shell command and bounded task/run/project context, including the optional
-provenance-verified `AskUserQuestion` result sent to the judge, for corpus
-review, so they are sensitive local data. See
-[`CODEX_PERMISSION_JUDGE.md`](./CODEX_PERMISSION_JUDGE.md) for judge setup,
-isolation, limitations, cost, and qualification steps, and
-[Permission audit log](#permission-audit-log) for storage, retention, schema,
-and analysis.
-
-An explicitly invoked `/skill:<name>` may pre-approve parent-session Bash
-commands through its `allowed-tools` frontmatter. The permission policy records
-the accepted interactive/RPC input before Pi expands it, then requires the
-latest processed user message to exactly match that loaded `SKILL.md` and its
-arguments. The run snapshots both the skill body and grants, so later
-frontmatter edits cannot widen it. Pasted expansions and extension-generated
-messages grant nothing. It recalculates grants at every provider context,
-including queued prompts, and clears them when the run settles. An authenticated
-grant may satisfy the ordinary plain-push confirmation or a `git -C` location
-confirmation; deny, force/destructive, secret, opaque, helper-capable Git reads,
-unverified `rg`, and other shell-structure floors still take precedence or stay
-on the judge route, and child profiles never inherit grants. A skill's mutating
-`git -C` grant is additionally limited to a canonical registered non-bare
-worktree that shares the active cwd's canonical Git common directory. A
-helper-capable `git -C` read never bypasses the judge through a skill grant; it
-uses the verified read-only route described above.
+Use `bash_escalated` only when the required effect is outside the OS sandbox.
+Every call, including managed Codex launches, presents the exact command and
+working directory with control characters escaped before the shell can launch.
+Interactive sessions use the asuku confirmation bridge
+with Pi's native confirmation available; headless managed children require an
+explicit asuku allow and block when asuku denies, is unavailable, or does not
+return a decision. Pi does not automatically approve a command based on its
+shape, skill, or agent. Asuku's own Auto Approve setting applies to these
+requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
@@ -616,7 +503,6 @@ typebox baseline + acceptance/rejection through pi's real `validateToolArguments
 
 | Claude Code                          | pi-harness                                                                   |
 | ------------------------------------ | ---------------------------------------------------------------------------- |
-| PreToolUse (Bash matcher)            | `tool_call` via hook-bridge                                                  |
 | PreToolUse (Workflow matcher)        | `tool_call` — plan serialized into `script` so codex_stage_guard can grep it |
 | PostToolUse (Write\|Edit\|MultiEdit) | Generic trust-gated bridge support; no default per-edit quality commands     |
 | UserPromptSubmit                     | `before_agent_start` message injection                                       |
@@ -628,14 +514,12 @@ typebox baseline + acceptance/rejection through pi's real `validateToolArguments
 | AskUserQuestion                      | exact-name `AskUserQuestion` compatibility tool                              |
 | PermissionRequest (asuku)            | TUI shows native + asuku; RPC avoids uncancellable duplicate requests        |
 | Notification (asuku)                 | detached `agent_settled`; Codex 5h/7d headers and HTTP 429 join the message  |
-| permissions.deny / auto fallback     | permission-policy rules + Codex CLI judge (fail-closed)                      |
-| permission decision corpus           | always-on private versioned JSONL audit (parent + child lineage)             |
 | statusLine                           | statusline feature (Claude-equivalent custom footer)                         |
 | logproxy                             | provider-log feature (opt-in, reduced scope)                                 |
 
-Known gaps vs Claude Code: this is a local effect sandbox plus Codex CLI
-classifier rather than Claude's server-side auto mode; there are no LSP
-plugins, and provider-log is a request/status logger (not full logproxy).
+Pi uses a local OS effect sandbox, not Claude's server-side auto mode. There
+are no LSP plugins, and provider-log is a request/status logger (not full
+logproxy).
 
 ## BTW side questions
 
@@ -730,11 +614,9 @@ hook is advisory):
   permits one write-mode process per Git worktree; serialize same-checkout
   runners or use distinct worktrees for parallel writes. `--dir` sets cwd,
   not filesystem confinement.
-- Managed Codex agents invoke `codex-stage.sh` directly through
-  `bash_escalated`. Pi validates only the trusted agent's declared mode and the
-  literal shell envelope, then delegates execution safety to the wrapper and
-  Codex sandbox instead of nesting Codex inside Pi's effect sandbox or local
-  judge.
+- Managed Codex agents invoke `codex-stage.sh` through `bash_escalated`.
+  Asuku must approve the launch in the child. The wrapper's worktree checks,
+  history guard, and locking still apply; it runs outside Pi's effect sandbox.
 - A failing task degrades the stage (reported as FAILED) instead of aborting
   the workflow — synthesis/judging stays with the parent agent.
 
@@ -759,7 +641,7 @@ See [the comparison and adoption record](./PSTACK_AUDIT.md).
 Per-edit whole-project formatting and lexical type-safety hooks are retired.
 Format owned files after a coherent unit, then run the relevant behavioral
 checks and repository lint/compiler gates explicitly. No replacement hook
-silently mutates files. Permission preflight, sandbox, trust and lifecycle
+silently mutates files. Sandbox, trust and lifecycle
 protections remain active.
 
 `project-memory` is a pi-only durable-knowledge workflow. It requires
@@ -767,51 +649,6 @@ recall-before-put, keeps already represented content as a no-op, restricts
 logical paths to `project/`, `feedback/`, and `reference/`, and excludes
 secrets, transcripts, full diffs, and generated blobs. Invoke it with
 `/skill:project-memory`.
-
-## Permission audit log
-
-Permission decisions are stored under
-`~/.pi/agent/pi-harness/logs/permission-YYYY-MM-DD-<writer-uuid>.jsonl`.
-The directory is forced to `0700`; each per-writer file is created exclusively
-at `0600`. Parent and child processes never append to one shared file. Files
-older than 90 days are removed only when they are regular, owner-matching,
-single-link `0600` files; suspicious symlinks, FIFOs, hardlinks, ownership, or
-mode mismatches are skipped.
-
-The V1 schema is `pi-harness/bash-permission`. It records writer sequence,
-process/session/parent-child correlation, command text/hash/size, bounded task
-and authenticated same-run evidence, project/worktree/navigation context, sandboxed/escalated mode plus a profile
-fingerprint, ordered typed stages, `allow|ask|deny`, and the pi-harness boundary disposition
-`release|block`. `release` means later pi handlers may run; Pi exposes no final
-immutable pre-execution hook, so it is not proof that a later extension did not
-veto or mutate the call. Observed decisions are telemetry, not ground-truth
-labels. The analysis helper emits candidates without an `expected` verdict;
-manual review is required before adding one to the checked-in qualification
-corpus or deterministic ALLOW rules.
-
-Records retain commands and task text that may contain credentials, private
-paths, or other secrets. Do not publish or commit them without review. The
-serialized record ceiling is 1 MiB; oversized input is blocked and represented
-by a compact hash/size marker. A short/partial write is rolled back before the
-next append. If rollback or the current append fails, the affected call remains
-blocked and the UI receives one generic warning without record contents. A
-completed kernel write is the release boundary; no per-command filesystem sync
-is performed, so crash/power-loss durability is not guaranteed.
-
-Example local aggregation (treat output as sensitive):
-
-```bash
-jq -s '
-  group_by([.effectiveDecision, .boundaryDisposition]) |
-  map({decision: .[0].effectiveDecision,
-       disposition: .[0].boundaryDisposition,
-       count: length})
-' ~/.pi/agent/pi-harness/logs/permission-*.jsonl
-```
-
-Pure parsing, diagnostics, aggregation, and unlabeled candidate conversion live
-in `features/permission-audit/analysis.ts`. Malformed and truncated JSONL tails
-are reported rather than silently treated as valid records.
 
 ## provider-log scope (V10, measured 2026-07-11)
 
@@ -840,10 +677,7 @@ Host-dependent checks:
 - [x] `bun run check:pi-baseline` passes (local lock/install integrity)
 - [ ] `bun run check:pi-compat` passes on Pi 1.6.0 (global declarations + isolated RPC)
 - [x] pi startup shows no pi-harness load errors
-- [x] Phase 2: matching `npx`/`bunx` rejected by the npm-script preflight
-      before local judging; other commands reach permission-policy;
-      `bit issue claim` blocked; "ultracode" prompt injects the codex mandate
-      (verified 2026-07-21)
+- [x] An "ultracode" prompt injects the Codex mandate (verified 2026-07-21).
 - [x] Phase 3: subagent tool runs a `~/.claude/agents` definition with
       `PI_HARNESS_CHILD=1` (nonce smoke, 2026-07-11)
 - [x] Phase 4: workflow 2-task fan-out completes with degradation reporting;

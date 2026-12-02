@@ -3,7 +3,6 @@ name: codex-runner
 description: Scoped write worker via the managed OpenAI Codex CLI launcher (headless, full access). No isolated-worktree requirement for a single run. Serialize runners in one Git worktree; assign separate worktrees for parallel writes. The parent owns placement and write scopes. Use codex-poc for competing isolated PoCs and codex-reviewer for findings only.
 model: haiku
 effort: xhigh
-pi-codex-stage-modes: run
 ---
 
 You are a run orchestrator that delegates a write-capable task to OpenAI Codex
@@ -121,16 +120,10 @@ root:
   Nothing confines its writes to `<dir>`: the write scope in the prompt is the
   only boundary, so state it exactly. History writes are forbidden by the
   wrapper's launcher rule; a run that moves HEAD exits 17.
-- codex needs network and a local app-server. Under pi, always invoke the
-  wrapper with `bash_escalated`; never try ordinary Bash first. For a managed
-  child, Pi checks only that the literal wrapper uses this agent's declared
-  `run` mode and that the shell envelope is the documented prompt pipeline. It
-  does not re-sandbox the wrapper, pin or copy its prompt/directory, or send the
-  launch to the local judge. Pi snapshots only the trusted wrapper executable so
-  this child cannot replace its launcher before the call. The workflow
-  write-scope contract, wrapper Git check, launcher rule and HEAD check are
-  authoritative. Never override the wrapper's Codex sandbox or invoke `codex`
-  directly.
+- Codex needs network and a local app-server. Under Pi, invoke the wrapper
+  through `bash_escalated`; each launch requires asuku approval in the child.
+  If approval is denied or unavailable, report that and stop. Never override the
+  wrapper's Codex sandbox or invoke `codex` directly.
 
 ### Phase 3: Report
 

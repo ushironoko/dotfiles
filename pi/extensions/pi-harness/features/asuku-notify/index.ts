@@ -72,6 +72,20 @@ export interface CodexRateLimitSnapshot {
 const CONFIRM_BRIDGE_KEY = Symbol.for("pi-harness.asuku-confirm-bridge");
 
 type ConfirmFunction = UiLike["confirm"];
+
+export type HarnessConfirmation = (
+  ctx: CtxLike,
+  title: string,
+  message: string,
+  options?: DialogOptionsLike,
+) => Promise<boolean>;
+
+const nativeConfirmation: HarnessConfirmation = async (
+  ctx,
+  title,
+  message,
+  options,
+) => ctx.hasUI && ctx.ui.confirm(title, message, options);
 type BridgeUi = UiLike & { [key: symbol]: unknown };
 
 interface ConfirmBridgeRegistration {
@@ -364,11 +378,24 @@ export const formatCodexRateLimits = (
 const sessionId = (ctx: CtxLike): string =>
   ctx.sessionManager?.getSessionId?.() ?? "pi-harness";
 
+const permissionPayload = (
+  ctx: CtxLike,
+  title: string,
+  message: string,
+): AsukuPermissionPayload => ({
+  session_id: sessionId(ctx),
+  hook_event_name: "PermissionRequest",
+  tool_name: "PiConfirm",
+  tool_input: { title, message },
+  cwd: ctx.cwd ?? process.cwd(),
+  permission_mode: "default",
+});
+
 export default function setupAsukuNotify(
   pi: PiLike,
   config: HarnessConfig,
   deps: AsukuNotifyDeps = {},
-): void {
+): HarnessConfirmation {
   const owner = Symbol("asuku-confirm-owner");
   const cleanupBridge = (ctx: CtxLike): void => {
     clearConfirmBridge(ctx.ui);
@@ -381,12 +408,31 @@ export default function setupAsukuNotify(
     pi.on("before_agent_start", (_event, ctx) => cleanupBridge(ctx));
     pi.on("tool_call", (_event, ctx) => cleanupBridge(ctx));
     pi.on("session_shutdown", (_event, ctx) => cleanupBridge(ctx));
-    return;
+    return nativeConfirmation;
   }
 
   const binary = deps.binaryPath ?? ASUKU_BINARY;
-  const spawnDetached = deps.spawnDetached ?? launchDetached;
   const requestPermission = deps.requestPermission ?? runPermissionRequest;
+  if (config.isChild) {
+    return async (ctx, title, message, options) => {
+      const signal = options?.signal;
+      const aborted = (): boolean => signal?.aborted === true;
+      if (aborted() || !(await executable(binary)) || aborted()) return false;
+      const payload = permissionPayload(ctx, title, message);
+      try {
+        const decision = await requestPermission(binary, payload, {
+          cwd: payload.cwd,
+          signal,
+          timeoutMs: options?.timeout ?? DEFAULT_PERMISSION_TIMEOUT_MS,
+        });
+        return decision === true && !aborted();
+      } catch {
+        return false;
+      }
+    };
+  }
+
+  const spawnDetached = deps.spawnDetached ?? launchDetached;
   const now = deps.now ?? Date.now;
   let latestRateLimits: CodexRateLimitSnapshot | undefined;
 
@@ -449,15 +495,8 @@ export default function setupAsukuNotify(
       if (remaining !== undefined && remaining <= 0) return false;
       if (!bridgeAvailable) return openNativeConfirm(nativeOptions);
 
-      const cwd = activeCtx.cwd ?? process.cwd();
-      const payload: AsukuPermissionPayload = {
-        session_id: sessionId(activeCtx),
-        hook_event_name: "PermissionRequest",
-        tool_name: "PiConfirm",
-        tool_input: { title, message },
-        cwd,
-        permission_mode: "default",
-      };
+      const payload = permissionPayload(activeCtx, title, message);
+      const { cwd } = payload;
       const bridgeTimeout = remaining ?? DEFAULT_PERMISSION_TIMEOUT_MS;
       const callerSignal = isActiveAbortSignal(dialogOptions?.signal)
         ? dialogOptions.signal
@@ -599,4 +638,6 @@ export default function setupAsukuNotify(
     });
     spawnDetached(binary, ["notification"], { cwd, stdin: payload });
   });
+
+  return nativeConfirmation;
 }

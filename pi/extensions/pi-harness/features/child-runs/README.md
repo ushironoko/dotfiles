@@ -102,8 +102,8 @@ return control to pi until the automatic completion message starts the next
 turn. The guidance is omitted for the legacy synchronous fallback, where the
 tool call itself waits and returns the final result.
 
-A permission-policy block in a no-UI child emits a diagnostic signal bound to a
-random per-spawn token and makes that child run fail even if the model responds
+A sandbox failure, denied escalation, or blocking hook in a child emits a
+diagnostic signal bound to a random per-spawn token and makes that child run fail even if the model responds
 with a normal final message and pi exits zero. The signal is filtered from child
 stderr, transcripts, and persistence; marker-like text in ordinary tool output
 is ignored. Only the `permission-blocked` classification is retained, and

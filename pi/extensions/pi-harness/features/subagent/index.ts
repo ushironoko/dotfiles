@@ -8,7 +8,6 @@ import {
   assertChildRunsConfiguration,
   DEFAULT_MAX_CONCURRENT_CHILDREN,
 } from "../child-runs/limits";
-import type { PermissionAuditIntegration } from "../permission-audit/index";
 import type { ChildObservation } from "../child-runs/model";
 import { renderChildRunsResult } from "../child-runs/presentation";
 import { findAgent, loadAgents } from "./loader";
@@ -39,7 +38,6 @@ interface SetupSubagentOptions {
   spawnFn?: SpawnFunction;
   termGraceMs?: number;
   childRuns?: ChildRunsIntegration;
-  permissionAudit?: PermissionAuditIntegration;
   maxConcurrency?: number;
 }
 
@@ -409,11 +407,6 @@ const setupSubagent = (
               onUpdate: emitUpdate,
               observe: observeFor(runId),
               termGraceMs: options.termGraceMs,
-              auditEnv: options.permissionAudit?.childEnvironment(
-                ctx,
-                invocationId,
-                runId,
-              ),
             },
           );
           finishSpawnResult(runId, result);

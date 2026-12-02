@@ -165,7 +165,7 @@ describe("pi-harness coordination browser composition", () => {
     );
   });
 
-  test("keeps the safety floor while invalid child-run config disables orchestrators", async () => {
+  test("keeps sandbox enforcement while invalid child-run config disables orchestrators", async () => {
     const value = config("pi-composition-invalid-child-runs", {
       subagent: true,
       workflow: true,
@@ -185,7 +185,7 @@ describe("pi-harness coordination browser composition", () => {
         type: "tool_call",
         toolName: "bash",
         toolCallId: "invalid-child-runs-safety",
-        input: { command: "rm -rf /" },
+        input: { command: "printf ok" },
       }),
     ).toEqual({ block: true, reason: expect.any(String) });
 
@@ -262,44 +262,6 @@ describe("pi-harness coordination browser composition", () => {
     );
 
     expect(registrations).toBe(1);
-  });
-
-  test("keeps the mandatory permission policy when Codex launcher pinning fails", async () => {
-    const value = {
-      ...config("pi-composition-codex-pin-failure", {
-        subagent: false,
-        workflow: false,
-        "bit-task": false,
-      }),
-      isChild: true,
-    };
-    value.paths = await temporaryHarnessPaths(
-      "pi-composition-codex-pin-failure",
-    );
-    const pi = createFakePi({ cwd: value.paths.home, hasUI: false });
-    harnessInstances.push(pi);
-    let pinAttempts = 0;
-
-    expect(() =>
-      setupHarness(pi, value, {
-        consumeCodexStageCapability: () => new Set(["review"] as const),
-        createCodexStageExecutablePin: () => {
-          pinAttempts += 1;
-          throw new Error("simulated pin failure");
-        },
-      }),
-    ).not.toThrow();
-    expect(pinAttempts).toBe(1);
-    expect(
-      await pi.emitToolCall({
-        type: "tool_call",
-        toolName: "bash_escalated",
-        toolCallId: "codex-pin-failure",
-        input: {
-          command: "~/.claude/hooks/lib/codex-stage.sh review --uncommitted",
-        },
-      }),
-    ).toEqual({ block: true, reason: expect.any(String) });
   });
 
   test("registers project-memory write only for the parent profile", () => {

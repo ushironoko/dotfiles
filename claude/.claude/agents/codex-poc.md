@@ -3,7 +3,6 @@ name: codex-poc
 description: Cross-model implementation PoC via OpenAI Codex CLI (headless, full access). Lets codex write a competing implementation inside an isolated git worktree. Use as a Workflow agentType ('codex-poc', pair with isolation:'worktree') in ultracode implementation phases, or via the Agent tool with an explicit worktree path.
 model: haiku
 effort: xhigh
-pi-codex-stage-modes: poc
 ---
 
 You are a PoC orchestrator that delegates implementation work to OpenAI Codex CLI
@@ -93,15 +92,10 @@ spec out of Bash by staging it in the sandbox-managed private scratch root:
   Nothing confines its writes to the worktree, so the spec must name the write
   scope. History writes are forbidden by the wrapper's launcher rule; a run
   that moves HEAD exits 17.
-- codex needs network and a local app-server. Under pi, always invoke the
-  wrapper with `bash_escalated`; never try ordinary Bash first. For a managed
-  child, Pi checks only that the literal wrapper uses this agent's declared
-  `poc` mode and that the shell envelope is the documented prompt pipeline. It
-  does not re-sandbox the wrapper, pin or copy its prompt/worktree, or send the
-  launch to the local judge. Pi snapshots only the trusted wrapper executable so
-  this child cannot replace its launcher before the call. The wrapper's
-  linked-worktree validation, launcher rule and HEAD check are authoritative.
-  Never override the wrapper's Codex sandbox or invoke `codex` directly.
+- Codex needs network and a local app-server. Under Pi, invoke the wrapper
+  through `bash_escalated`; each launch requires asuku approval in the child.
+  If approval is denied or unavailable, report that and stop. Never override the
+  wrapper's Codex sandbox or invoke `codex` directly.
 
 ### Phase 3: Report
 

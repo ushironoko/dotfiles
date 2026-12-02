@@ -9,15 +9,11 @@
  * Claude Code model key is ignored so its aliases never reach pi's --model.
  */
 
-export const CODEX_STAGE_MODES = ["prompt", "review", "poc", "run"] as const;
-export type CodexStageMode = (typeof CODEX_STAGE_MODES)[number];
-
 export interface AgentDefinition {
   name: string;
   description: string;
   tools?: string[];
   model?: string;
-  codexStageModes?: CodexStageMode[];
   systemPrompt: string;
 }
 
@@ -70,22 +66,6 @@ export const parseAgentMarkdown = (
   }
   if (fields["pi-model"] !== undefined && fields["pi-model"] !== "") {
     definition.model = fields["pi-model"];
-  }
-  if (
-    fields["pi-codex-stage-modes"] !== undefined &&
-    fields["pi-codex-stage-modes"] !== ""
-  ) {
-    const modes = fields["pi-codex-stage-modes"]
-      .split(",")
-      .map((mode) => mode.trim());
-    const knownModes = new Set<string>(CODEX_STAGE_MODES);
-    if (
-      modes.some((mode) => !knownModes.has(mode)) ||
-      new Set(modes).size !== modes.length
-    ) {
-      return undefined;
-    }
-    definition.codexStageModes = modes as CodexStageMode[];
   }
   return definition;
 };

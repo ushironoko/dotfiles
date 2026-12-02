@@ -2,10 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import settings from "../../pi/settings.json";
-import type { HarnessConfig } from "../../pi/extensions/pi-harness/config";
+import {
+  loadConfig,
+  type HarnessConfig,
+} from "../../pi/extensions/pi-harness/config";
+import { setupBashSandbox } from "../../pi/extensions/pi-harness/features/bash-sandbox";
 import setupAsukuNotify, {
   runPermissionRequest,
 } from "../../pi/extensions/pi-harness/features/asuku-notify/index";
+import { setupHarness } from "../../pi/extensions/pi-harness/index";
 import type { DetachedSpawnFunction } from "../../pi/extensions/pi-harness/lib/detached";
 import { resolvePaths } from "../../pi/extensions/pi-harness/lib/paths";
 import { cleanupTestDirectory, setupTestDirectory } from "../test-helpers";
@@ -95,6 +100,109 @@ const writePermissionStub = async (
 };
 
 describe("pi-harness asuku-notify", () => {
+  test.each([
+    "allow",
+    "deny",
+    "malformed",
+    "missing",
+    "abort",
+    "timeout",
+  ] as const)(
+    "runs a headless Bash escalation only with asuku approval: %s",
+    async (decision) => {
+      const home = await makeTempDirectory("pi-asuku-child");
+      const capture = join(home, "request");
+      const marker = join(home, "launched");
+      const binaryPath =
+        decision === "missing"
+          ? join(home, "missing-asuku")
+          : await writePermissionStub(
+              home,
+              capture,
+              decision === "abort" || decision === "timeout"
+                ? "allow"
+                : decision,
+            );
+      if (decision === "timeout") {
+        await fs.writeFile(
+          binaryPath,
+          "#!/bin/sh\ncat >/dev/null\nexec /bin/sleep 10\n",
+        );
+      }
+      const pi = createFakePi({ cwd: home, hasUI: false, sessionId: "child" });
+      const config = loadConfig({ PI_HARNESS_CHILD: "1" }, resolvePaths(home));
+      const controller = new AbortController();
+      setupHarness(pi, config, {
+        setupAsuku: (api, cfg) =>
+          setupAsukuNotify(api, cfg, {
+            binaryPath,
+            requestPermission: async (binary, payload, options) => {
+              if (decision === "abort") {
+                controller.abort();
+                return true;
+              }
+              return runPermissionRequest(binary, payload, {
+                ...options,
+                timeoutMs: decision === "timeout" ? 50 : options.timeoutMs,
+              });
+            },
+          }),
+        setupBashSandbox: (api, cfg) =>
+          setupBashSandbox(api, cfg, {
+            makeTempDirectory: () => fs.mkdtemp(join(home, "scratch-")),
+            loadRuntime: async () => ({
+              SandboxManager: {
+                async initialize() {},
+                async wrapWithSandbox() {
+                  throw new Error("unexpected sandbox wrap");
+                },
+                updateConfig() {},
+                async reset() {},
+              },
+            }),
+          }),
+      });
+      await pi.emitSessionStart({ type: "session_start", reason: "startup" });
+      try {
+        const tool = pi.tools.find(({ name }) => name === "bash_escalated");
+        if (tool === undefined) throw new Error("missing Bash escalation tool");
+        const command = "printf '%s' approved > launched";
+        const result = Reflect.apply(tool.execute, undefined, [
+          "escalation",
+          { command },
+          controller.signal,
+          undefined,
+          pi.ctx,
+        ]);
+        if (decision === "allow") {
+          await result;
+          expect(await fs.readFile(marker, "utf8")).toBe("approved");
+        } else {
+          await expect(result).rejects.toThrow(
+            decision === "abort" ? "cancelled" : "not approved",
+          );
+          expect(await Bun.file(marker).exists()).toBe(false);
+        }
+        if (["allow", "deny", "malformed"].includes(decision)) {
+          const request = await fs.readFile(capture, "utf8");
+          expect(request).toStartWith("permission-request\n");
+          expect(
+            JSON.parse(request.slice(request.indexOf("\n") + 1)),
+          ).toMatchObject({
+            session_id: "child",
+            cwd: home,
+            tool_input: {
+              title: "Run Bash outside the OS sandbox?",
+              message: expect.stringContaining(command),
+            },
+          });
+        }
+        expect(pi.confirmDialogs).toHaveLength(0);
+      } finally {
+        await pi.emitSessionShutdown();
+      }
+    },
+  );
   test("agent_settled feeds a detached notification with the session payload", async () => {
     const home = await makeTempDirectory("pi-asuku-home");
     const captureFile = join(home, "captured.txt");

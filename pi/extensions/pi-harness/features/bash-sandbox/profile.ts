@@ -4,19 +4,13 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { SandboxRuntimeConfig } from "@anthropic-ai/sandbox-runtime";
 import type { BashSandboxConfig } from "../../config";
-import {
-  discoverProjectContext,
-  runGitCommonDir,
-} from "../permission-policy/context";
-
-export const BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS = 5_000;
+import { discoverSandboxGitProject } from "./project";
 
 export interface BashSandboxProfile {
   readonly cwd: string;
-  readonly activeWorktree?: string;
+  readonly gitCommonDir?: string;
   readonly writableRoots: readonly string[];
   readonly configuredWriteRoots: readonly string[];
-  readonly scratchDirectory: string;
   readonly networkMode: "denied" | "allowlisted";
   readonly fingerprint: string;
   readonly runtimeConfig: SandboxRuntimeConfig;
@@ -24,8 +18,7 @@ export interface BashSandboxProfile {
 
 interface BuildProfileOptions {
   readonly home?: string;
-  readonly discoverProject?: typeof discoverProjectContext;
-  readonly discoverGitCommonDir?: typeof runGitCommonDir;
+  readonly discoverProject?: typeof discoverSandboxGitProject;
   readonly canonicalize?: (path: string) => string;
 }
 
@@ -128,11 +121,32 @@ const profileFingerprint = (runtimeConfig: SandboxRuntimeConfig): string =>
     .update(JSON.stringify(runtimeConfig))
     .digest("hex");
 
+const literalPaths = (paths: readonly string[]) =>
+  unique(paths).map((path) => ({ path, literal: true as const }));
+
 export const withBashSandboxWritableRoots = (
   profile: BashSandboxProfile,
   writableRoots: readonly string[],
+  protectedGitPaths: readonly string[] = [],
 ): BashSandboxProfile => {
   const nextWritableRoots = unique(writableRoots);
+  const existingDenies = profile.runtimeConfig.filesystem.denyWrite;
+  const denyAdditions = literalPaths(protectedGitPaths).filter(
+    ({ path }) =>
+      !existingDenies.some(
+        (entry) =>
+          typeof entry !== "string" && entry.path === path && entry.literal,
+      ),
+  );
+  if (
+    denyAdditions.length === 0 &&
+    nextWritableRoots.length === profile.writableRoots.length &&
+    nextWritableRoots.every(
+      (root, index) => root === profile.writableRoots[index],
+    )
+  ) {
+    return profile;
+  }
   if (nextWritableRoots.some((root) => !profile.writableRoots.includes(root))) {
     assertWritableRootsOutsideDenyRead(
       nextWritableRoots,
@@ -147,6 +161,7 @@ export const withBashSandboxWritableRoots = (
         nextWritableRoots,
         profile.configuredWriteRoots,
       ),
+      denyWrite: [...existingDenies, ...denyAdditions],
     },
   };
   return {
@@ -169,36 +184,18 @@ export const buildBashSandboxProfile = async (
   }
   const canonicalize = options.canonicalize ?? realpathSync.native;
   const canonicalCwd = canonicalize(cwd);
-  const discover = options.discoverProject ?? discoverProjectContext;
-  const project = await discover(
+  const project = await (options.discoverProject ?? discoverSandboxGitProject)(
     canonicalCwd,
-    { timeoutMs: BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS },
     signal,
   );
-  if (project.kind === "unavailable") {
-    throw new Error(`project boundary unavailable: ${project.reason}`);
-  }
-
-  const projectRoots =
-    project.kind === "git" ? [project.activeWorktree] : [project.cwd];
-  let gitCommonDir: string | undefined;
-  if (project.kind === "git") {
-    gitCommonDir = await (options.discoverGitCommonDir ?? runGitCommonDir)(
-      project.cwd,
-      signal,
-      { timeoutMs: BASH_SANDBOX_PROJECT_DISCOVERY_TIMEOUT_MS },
-    );
-    if (gitCommonDir === undefined) {
-      throw new Error("Git common directory unavailable");
-    }
-  }
+  const gitCommonDir = project?.commonDir;
 
   const home = options.home ?? homedir();
   const configuredWriteRoots = config.filesystem.allowWrite.map((path) =>
     canonicalizeWithMissingTail(expandHome(path, home), canonicalize),
   );
   const writableRoots = unique([
-    ...projectRoots,
+    project?.activeWorktree ?? canonicalCwd,
     ...(gitCommonDir === undefined ? [] : [gitCommonDir]),
     scratchDirectory,
     ...configuredWriteRoots,
@@ -207,12 +204,23 @@ export const buildBashSandboxProfile = async (
     config.filesystem.denyRead.map((path) => expandHome(path, home)),
   );
   assertWritableRootsOutsideDenyRead(writableRoots, denyRead, canonicalize);
-  const denyWrite = unique([
-    ...config.filesystem.denyWrite.map((path) => expandHome(path, home)),
-    ...(gitCommonDir === undefined
+  const protectedGitPaths =
+    project === undefined
       ? []
-      : [join(gitCommonDir, "config"), join(gitCommonDir, "hooks")]),
-  ]);
+      : [
+          ...project.protectedGitPaths,
+          join(project.commonDir, "config"),
+          join(project.commonDir, "config.lock"),
+          join(project.commonDir, "config.worktree"),
+          join(project.commonDir, "config.worktree.lock"),
+          join(project.commonDir, "hooks"),
+        ];
+  const denyWrite = [
+    ...unique(
+      config.filesystem.denyWrite.map((path) => expandHome(path, home)),
+    ),
+    ...literalPaths(protectedGitPaths),
+  ];
   const runtimeConfig: SandboxRuntimeConfig = {
     network: {
       allowedDomains: [...config.network.allowedDomains],
@@ -237,12 +245,9 @@ export const buildBashSandboxProfile = async (
 
   return {
     cwd: canonicalCwd,
-    ...(project.kind === "git"
-      ? { activeWorktree: project.activeWorktree }
-      : {}),
+    gitCommonDir,
     writableRoots,
     configuredWriteRoots,
-    scratchDirectory,
     networkMode:
       config.network.allowedDomains.length === 0 ? "denied" : "allowlisted",
     fingerprint,
