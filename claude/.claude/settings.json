@@ -180,20 +180,28 @@
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "xhigh"
+      "effortLevel": "xhigh",
+      "autoCompactWindow": 1000000
     },
     "claude-fable-5-2": {
-      "effortLevel": "medium"
+      "effortLevel": "medium",
+      "autoCompactWindow": 1000000
+    },
+    "claude-sonnet-5-5": {
+      "autoCompactWindow": 1000000
+    },
+    "claude-haiku-5-5": {
+      "autoCompactWindow": 1000000
     }
   },
   "plansDirectory": "./plans",
   "tui": "fullscreen",
   "skipWorkflowUsageWarning": true,
+  "theme": "custom:transparent-dark",
   "autoCompactEnabled": true,
   "switchModelsOnFlag": false,
   "autoContinueAtUsageLimit": true,
   "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true,
-  "theme": "custom:transparent-dark"
+  "skipAutoPermissionPrompt": true
 }

@@ -21,6 +21,7 @@ child-process behavior): `tests/fixtures/pi-harness/raw/`.
 | `claude/.claude/skills`             | `~/.agents/skills`                         | existing shared mapping                       |
 | `pi/skills`                         | `~/.pi/agent/skills`                       | selective symlink (4 forks + 1 pi-only skill) |
 | `claude/.claude/skills/engineering` | `~/.pi/agent/skills/engineering`           | shared skill child link                       |
+| `claude/.claude/skills/rex`         | `~/.pi/agent/skills/rex`                   | shared skill child link                       |
 
 ## Install
 
@@ -622,15 +623,16 @@ hook is advisory):
 
 Templates: `pi/skills/start-work/references/multi-model-workflows.md`.
 
-## Skills (4 forks + 1 pi-only skill + shared engineering)
+## Skills (4 forks + 1 pi-only skill + 2 shared skills)
 
 `start-work` / `write-session` / `restoring-session` / `smart-compact` are
 forked into `pi/skills/` with pi vocabulary (worktree_create / task_completed /
 subagent / workflow tools instead of Claude hooks and Task tools). The tracked
 Pi settings exclude `~/.agents/skills`, leaving shared Claude/Codex skills
-unchanged and outside Pi's discovery. The portable `engineering` skill is the
-explicit exception: its own child link exposes the same source used by Claude
-and Codex without enabling discovery of all shared skills.
+unchanged and outside Pi's discovery. `engineering` and `rex` are linked
+individually from the Claude skill sources without opening the shared directory.
+Invoke `/skill:rex` to load the guide from the installed `rex` CLI. This link
+does not install a Rex startup hook.
 
 `engineering` routes investigations, builds, measurements and verification to
 on-demand references adapted from pstack. It reuses existing lifecycle and

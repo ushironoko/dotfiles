@@ -226,6 +226,11 @@ export default defineConfig({
       type: "directory",
     },
     {
+      source: "./claude/.claude/skills/rex",
+      target: "~/.pi/agent/skills/rex",
+      type: "directory",
+    },
+    {
       source: "./config/git",
       target: "~/.config/git",
       type: "directory",

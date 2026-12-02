@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import config from "../../dotfiles.config";
 import settings from "../../pi/settings.json";
+import { createSymlinkManager } from "../../src/core/symlink-manager";
+import { createLogger } from "../../src/utils/logger";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const RETIRED_PI_SKILLS = [
@@ -41,6 +44,28 @@ describe("Pi skill installation", () => {
     for (const skill of RETIRED_PI_SKILLS) {
       expect(existsSync(resolve(ROOT, "pi/skills", skill))).toBe(false);
       expect(readme).not.toMatch(new RegExp(`\\b${skill}\\b`));
+    }
+  });
+
+  test("links the Claude Rex skill directly into Pi's skill directory", async () => {
+    const home = await mkdtemp(join(tmpdir(), "pi-rex-skill-"));
+    try {
+      const target = join(home, ".pi/agent/skills/rex");
+      const manager = createSymlinkManager(createLogger(false, false));
+      for (const mapping of config.mappings.filter(
+        ({ target }) => target === "~/.pi/agent/skills/rex",
+      )) {
+        await manager.createFromMapping({
+          ...mapping,
+          source: resolve(ROOT, mapping.source),
+          target,
+        });
+      }
+      expect(await realpath(join(target, "SKILL.md"))).toBe(
+        await realpath(resolve(ROOT, "claude/.claude/skills/rex/SKILL.md")),
+      );
+    } finally {
+      await rm(home, { recursive: true, force: true });
     }
   });
 

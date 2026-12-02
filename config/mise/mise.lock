@@ -712,54 +712,54 @@ url = "https://github.com/ushironoko/gitfilm/releases/download/v0.3.0/gitfilm-0.
 url_api = "https://api.github.com/repos/ushironoko/gitfilm/releases/assets/386814148"
 
 [[tools."github:ushironoko/octorus"]]
-version = "0.7.4"
+version = "0.7.5"
 backend = "github:ushironoko/octorus"
 specifiers = ["latest"]
 
 [tools."github:ushironoko/octorus"."platforms.linux-arm64"]
-checksum = "sha256:c80733ae76082fb8cf5b1a70773415475eb056a5a732744e4972a162d87d8a29"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462485"
+checksum = "sha256:79b5fd12b67cf5017f83967d4adca5a8aa8ea142184036cf9f3425840c07dead"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708655"
 
 [tools."github:ushironoko/octorus"."platforms.linux-arm64-musl"]
-checksum = "sha256:c80733ae76082fb8cf5b1a70773415475eb056a5a732744e4972a162d87d8a29"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462485"
+checksum = "sha256:79b5fd12b67cf5017f83967d4adca5a8aa8ea142184036cf9f3425840c07dead"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708655"
 
 [tools."github:ushironoko/octorus"."platforms.linux-x64"]
-checksum = "sha256:23ee7fb4e3050451ee2c29d58f5160e3ed7e4bc74a4a22d6158af5b580da512a"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462516"
+checksum = "sha256:ad7a1de6dacf267ed58717410831cf3c97aafdfbcdbdb7ade69c9581a525df6b"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708680"
 
 [tools."github:ushironoko/octorus"."platforms.linux-x64-baseline"]
-checksum = "sha256:23ee7fb4e3050451ee2c29d58f5160e3ed7e4bc74a4a22d6158af5b580da512a"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462516"
+checksum = "sha256:ad7a1de6dacf267ed58717410831cf3c97aafdfbcdbdb7ade69c9581a525df6b"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708680"
 
 [tools."github:ushironoko/octorus"."platforms.linux-x64-musl"]
-checksum = "sha256:23ee7fb4e3050451ee2c29d58f5160e3ed7e4bc74a4a22d6158af5b580da512a"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462516"
+checksum = "sha256:ad7a1de6dacf267ed58717410831cf3c97aafdfbcdbdb7ade69c9581a525df6b"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708680"
 
 [tools."github:ushironoko/octorus"."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:23ee7fb4e3050451ee2c29d58f5160e3ed7e4bc74a4a22d6158af5b580da512a"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462516"
+checksum = "sha256:ad7a1de6dacf267ed58717410831cf3c97aafdfbcdbdb7ade69c9581a525df6b"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708680"
 
 [tools."github:ushironoko/octorus"."platforms.macos-arm64"]
-checksum = "sha256:e8b717643b85d5f45590b7c8872caf0ddccde48f8052ec2b080e4910849c3cc9"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462482"
+checksum = "sha256:8bdad732395cb794a8c8d0146ae0fb1d68a855858dfd02c08b40b4b23be3bf3c"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708654"
 
 [tools."github:ushironoko/octorus"."platforms.macos-x64"]
-checksum = "sha256:77ad881d4c5e802883a4983b644c9766e75c7cb11dff765c8a1f1bcf6ec47717"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462479"
+checksum = "sha256:be19d084e8de146a0bd7838259bd795fb34ef41e0620857a764e677f0d7b6555"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708656"
 
 [tools."github:ushironoko/octorus"."platforms.macos-x64-baseline"]
-checksum = "sha256:77ad881d4c5e802883a4983b644c9766e75c7cb11dff765c8a1f1bcf6ec47717"
-url = "https://github.com/ushironoko/octorus/releases/download/v0.7.4/octorus-0.7.4-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/729462479"
+checksum = "sha256:be19d084e8de146a0bd7838259bd795fb34ef41e0620857a764e677f0d7b6555"
+url = "https://github.com/ushironoko/octorus/releases/download/v0.7.5/octorus-0.7.5-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/ushironoko/octorus/releases/assets/812708656"
 
 [[tools.go]]
 version = "1.26.11"
