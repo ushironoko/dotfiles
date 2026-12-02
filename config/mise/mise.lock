@@ -870,6 +870,55 @@ checksum = "sha256:5c8325ced8bacd8418d62706f669e96d9c3578a9237526e34d546900cbc04
 url = "https://github.com/helix-editor/helix/releases/download/25.07.1/helix-25.07.1-x86_64-windows.zip"
 url_api = "https://api.github.com/repos/helix-editor/helix/releases/assets/274144377"
 
+[[tools."http:platform-tools"]]
+version = "37.0.3"
+backend = "http:platform-tools"
+specifiers = ["37.0.3"]
+
+[tools."http:platform-tools"."platforms.linux-arm64"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.linux-arm64-musl"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.linux-x64"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.linux-x64-baseline"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.linux-x64-musl"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.linux-x64-musl-baseline"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.macos-arm64"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.macos-x64"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.macos-x64-baseline"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.windows-x64"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
+[tools."http:platform-tools"."platforms.windows-x64-baseline"]
+checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6"
+url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip"
+
 [[tools.jq]]
 version = "1.8.1"
 backend = "aqua:jqlang/jq"
@@ -1158,9 +1207,11 @@ version = "4.0.10"
 backend = "core:ruby"
 
 [tools.ruby."platforms.windows-x64"]
+checksum = "sha256:0d8f693bb4027378d2c92c285c0bb405f9825623bfbf2caad0d52acabbd4978c"
 url = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-4.0.10-1/rubyinstaller-4.0.10-1-x64.7z"
 
 [tools.ruby."platforms.windows-x64-baseline"]
+checksum = "sha256:0d8f693bb4027378d2c92c285c0bb405f9825623bfbf2caad0d52acabbd4978c"
 url = "https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-4.0.10-1/rubyinstaller-4.0.10-1-x64.7z"
 
 [[tools.ruby]]

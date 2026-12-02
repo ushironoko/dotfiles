@@ -163,6 +163,7 @@
     "swift-lsp@claude-plugins-official": true,
     "typescript-lsp@claude-plugins-official": true
   },
+  "viewMode": "focus",
   "language": "Japanese",
   "sandbox": {
     "network": {
@@ -179,7 +180,7 @@
       "effortLevel": "high"
     },
     "claude-opus-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "xhigh"
     },
     "claude-fable-5-2": {
       "effortLevel": "medium"
@@ -188,7 +189,6 @@
   "plansDirectory": "./plans",
   "tui": "fullscreen",
   "skipWorkflowUsageWarning": true,
-  "verbose": true,
   "autoCompactEnabled": true,
   "switchModelsOnFlag": false,
   "autoContinueAtUsageLimit": true,

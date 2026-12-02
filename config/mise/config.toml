@@ -28,6 +28,7 @@ op = "latest"
 go = "1.26.11"
 python = "3.14.10"
 ruby = "4.0.10"
+"http:platform-tools" = { version = "37.0.3", url = "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip", checksum = "sha256:df21339b9371fef9b19264404338dc686f59a88a1dce634b963da344909001d6" }
 
 [settings]
 experimental = true

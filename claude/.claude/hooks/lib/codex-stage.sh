@@ -66,6 +66,7 @@
 #             14 validation refused (poc) / 15 rate limited (retryable)
 #             16 another write-mode run holds this work tree
 #             17 codex moved HEAD (history write) during the run
+#             18 the provider's content filter refused the input (not retried)
 #             124 timed out / else codex's own code.
 set -euo pipefail
 
@@ -165,9 +166,33 @@ preflight() {
 }
 
 # Rate limits are only visible at execution time (auth preflight still passes),
-# so they are classified from codex's stderr after a failed run.
+# so they are classified after a failed run from codex's own error lines in
+# stderr only; the rest of stderr echoes session content and matches unrelated
+# text (numbers containing 429, UUIDs, "rate_limits" metadata keys).
 is_rate_limited() {
-  grep -qiE 'rate.?limit|too many requests|429|usage limit|quota exceeded' "$STDERR_FILE"
+  awk '
+    /^[[:space:]]*(\[[^]]*\][[:space:]]*)*(ERROR:|error:|stream error)/ ||
+    /^[[:space:]]*\[([^]]*[[:space:]])?ERROR([[:space:]][^]]*)?\]/ {
+      line = tolower($0)
+      if (line ~ /rate[ _-]?limit|too many requests|usage limit|quota exceeded|(^|[^0-9])429([^0-9]|$)/) {
+        found = 1
+        exit
+      }
+    }
+    END { exit !found }
+  ' "$STDERR_FILE"
+}
+
+# The provider's content filter refusal is also printed as a codex error line;
+# it is not retryable, and callers treat it like an unavailable codex.
+is_content_refused() {
+  awk '
+    /^[[:space:]]*(\[[^]]*\][[:space:]]*)*(ERROR:|error:)/ {
+      line = tolower($0)
+      if (line ~ /flagged for possible cybersecurity risk/) { found = 1; exit }
+    }
+    END { exit !found }
+  ' "$STDERR_FILE"
 }
 
 # Shared execution path for all modes: runs codex under the timeout, classifies
@@ -183,6 +208,8 @@ run_codex() {
     run_with_timeout "$TIMEOUT" "$stdin_file" "$@" 2>"$STDERR_FILE" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && is_rate_limited; then
       rc=15
+    elif [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && is_content_refused; then
+      rc=18
     fi
     if [ "$rc" -eq 15 ] && [ "$attempt" -lt "$RETRY" ]; then
       attempt=$((attempt + 1))
@@ -282,6 +309,8 @@ report_failure() {
   local rc=$1
   if [ "$rc" -eq 124 ]; then
     echo "codex-stage: codex timed out after ${TIMEOUT}s" >&2
+  elif [ "$rc" -eq 18 ]; then
+    echo "codex-stage: the provider's content filter refused the input — use the caller's fallback, do not rephrase" >&2
   elif [ "$rc" -eq 15 ]; then
     echo "codex-stage: codex is rate limited (retries exhausted) — retry later or proceed without the codex stage" >&2
   else

@@ -134,10 +134,6 @@ keyword = "gs"
 expansion = "git switch '{{branch_name}}'"
 
 [[abbr]]
-keyword = "cla"
-expansion = "claude --enable-auto-mode"
-
-[[abbr]]
 keyword = "og"
 expansion = "or --git-ops"
 
@@ -156,3 +152,7 @@ expansion = "or --browse"
 [[abbr]]
 keyword = "gal"
 expansion = "gcloud auth login --no-browser"
+
+[[abbr]]
+keyword = "cla"
+expansion = "claude"

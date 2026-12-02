@@ -59,4 +59,10 @@ These rules also apply to the content, examples, and comments within CLAUDE.md i
 These are defaults. When the repository defines its own workflow rules (AGENTS.md, repository skills, or files they point to), follow the repository's rules instead, including where they differ from these defaults.
 
 - By default, use `start-work` skill
-- By default, in ultracode workflow scripts, EVERY fan-out subagent defaults to codex (a non-Claude model family): `agentType: 'codex-reviewer'` for read-only review/verification fan-outs, `agentType: 'codex-poc'` (with `isolation: 'worktree'`) for competing implementation PoCs in isolated worktrees, `agentType: 'codex-runner'` for write-capable parallel workers you place yourself (main checkout or a subdirectory, no isolated-worktree requirement — you own their write-scope partitioning). Claude subagents are allowed ONLY as optional additions (+α) that the main (Claude) orchestrator adds at its own discretion — never as the mandatory baseline roster. The main agent itself (Claude) still orchestrates, synthesizes, and judges. All codex calls go through `~/.claude/hooks/lib/codex-stage.sh` (never pass `-m`). Templates: `~/.claude/skills/start-work/references/multi-model-workflows.md`
+- By default, workflow scripts (ultracode included) and subagents assign models by role:
+  - design work: Claude Opus 5.5 (`model: 'claude-opus-5-5'`, effort `xhigh`);
+  - writing tests and code from a design, assumption checks and search probes: Claude Sonnet 5.5 (`model: 'claude-sonnet-5-5'`, effort `xhigh`);
+  - executors and relays that only run commands: Claude Haiku 5.5 (`model: 'claude-haiku-5-5'`, effort `max`).
+- Codex is used only for premise reviews and final reviews, through `agentType: 'codex-reviewer'` with a Haiku 5.5 (effort `max`) wrapper and `~/.claude/hooks/lib/codex-stage.sh prompt` (never pass `-m`). Premise reviews use the astra home where one is configured.
+- When astra is unavailable, the premise review runs on Opus 5.5 (effort `max`). When codex is unavailable, the final review runs on Sonnet 5.5 (effort `xhigh`). There is no other model fallback.
+- The main agent (Claude) orchestrates, synthesizes and judges.
