@@ -220,7 +220,15 @@ const setupHarness = (
   if (config.features.statusline) setupStatusline(pi, config);
   if (config.features["provider-log"]) setupProviderLog(pi, config);
   if (config.features["ask-user-question"]) setupAskUserQuestion(pi);
-  if (!config.isChild) setupBtw(pi);
+  if (!config.isChild) {
+    setupBtw(pi);
+    pi.registerCommand("exit", {
+      description: "Quit pi when idle",
+      handler: async (_args, ctx) => {
+        ctx.shutdown();
+      },
+    });
+  }
 };
 
 const piHarness: ExtensionFactory = (pi): void => {
