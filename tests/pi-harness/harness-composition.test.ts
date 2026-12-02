@@ -90,6 +90,17 @@ describe("pi-harness coordination browser composition", () => {
     );
   });
 
+  test("offers /exit in the parent independently of optional features", () => {
+    const parent = config("pi-composition-exit", {
+      subagent: false,
+      workflow: false,
+      "bit-task": false,
+    });
+    const child = registration({ ...parent, isChild: true });
+    expect(registration(parent).commands.has("exit")).toBe(true);
+    expect(child.commands.has("exit")).toBe(false);
+  });
+
   test("mounts the shared browser surface for bit-task only", async () => {
     const registered = registration(
       config("pi-composition-bit", {

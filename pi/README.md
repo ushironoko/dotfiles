@@ -37,6 +37,9 @@ Select `transparent-dark` from `/settings` after installation. The theme keeps
 only the user-message background opaque; tool, skill/custom-message, and
 selection backgrounds use the terminal default background.
 
+Use `/exit` as an alternative to `/quit`. If Pi is busy, `/exit` waits for it
+to become idle before shutting down.
+
 The exact versions in `package.json`/`bun.lock` are the **local development
 baseline**, not a global-version allowlist. A newer global pi remains compatible
 when its public declarations compile the self-contained extensions and its real
