@@ -101,7 +101,7 @@ describe("pi-harness coordination browser composition", () => {
     expect(child.commands.has("exit")).toBe(false);
   });
 
-  test("mounts the shared browser surface for bit-task only", async () => {
+  test("registers the issue browser for bit-task only", async () => {
     const registered = registration(
       config("pi-composition-bit", {
         subagent: false,
@@ -363,13 +363,14 @@ const createIssueRuntime = () => {
     requestRender() {},
   };
   let component: RuntimeComponent | undefined;
+  let overlay: RuntimeComponent | undefined;
   let terminalInput:
     | ((data: string) => { consume?: boolean; data?: string } | undefined)
     | undefined;
   const notifications: string[] = [];
   const context = {
     cwd: "/repo",
-    mode: "tui",
+    mode: "tui" as const,
     hasUI: true,
     isIdle: () => true,
     sessionManager: { getBranch: () => [] },
@@ -380,15 +381,36 @@ const createIssueRuntime = () => {
       notify: (message: string) => notifications.push(message),
       setWidget(
         _key: string,
-        factory:
+        content:
+          | string[]
           | ((runtimeTui: typeof tui, theme: unknown) => RuntimeComponent)
           | undefined,
       ) {
         component?.dispose?.();
-        component = factory?.(tui, {});
+        component =
+          typeof content === "function" ? content(tui, {}) : undefined;
         if (component === undefined && tui.focusedComponent !== editor) {
           tui.setFocus(editor);
         }
+      },
+      custom(
+        factory: (
+          runtimeTui: typeof tui,
+          theme: unknown,
+          keys: typeof keybindings,
+          done: () => void,
+        ) => RuntimeComponent,
+      ): Promise<void> {
+        const previousFocus = tui.focusedComponent;
+        return new Promise((resolve) => {
+          overlay = factory(tui, {}, keybindings, () => {
+            overlay?.dispose?.();
+            overlay = undefined;
+            tui.setFocus(previousFocus);
+            resolve();
+          });
+          tui.setFocus(overlay);
+        });
       },
       onTerminalInput(
         handler: (
@@ -434,6 +456,15 @@ const createIssueRuntime = () => {
     tui,
     notifications,
     getComponent: () => component,
+    hasResidentPanel: () => component !== undefined,
+    getOverlay: () => overlay,
+    async openOverlay(open: () => Promise<void> | void) {
+      const closed = open();
+      await Bun.sleep(0);
+      if (overlay === undefined)
+        throw new Error("browser overlay did not open");
+      return { component: overlay, closed };
+    },
     hasTerminalInput: () => terminalInput !== undefined,
     async emit(event: string) {
       for (const handler of handlers.get(event) ?? []) {
@@ -485,14 +516,19 @@ describe("open bit issue browser lifecycle", () => {
     expect(runtime.notifications).toEqual([]);
     const command = runtime.commands.get("bit-issues");
     if (command === undefined) throw new Error("bit-issues command missing");
-    await command.handler("", runtime.context);
-    await command.handler("", runtime.context);
+    for (let i = 0; i < 2; i++) {
+      const { component, closed } = await runtime.openOverlay(() =>
+        command.handler("", runtime.context),
+      );
+      component.handleInput?.("escape");
+      await closed;
+    }
     expect(runtime.notifications).toEqual([
       "Open bit issues unavailable: bit is unavailable",
     ]);
   });
 
-  test("background-mounts, focuses explicitly, refreshes, honors q, and disposes", async () => {
+  test("keeps open issues out of the footer and browses them on demand", async () => {
     const runtime = createIssueRuntime();
     let listCalls = 0;
     const runCommand: RunBoundedCommand = async (command, args) => {
@@ -524,48 +560,43 @@ describe("open bit issue browser lifecycle", () => {
 
     await runtime.emit("session_start");
     await Bun.sleep(0);
-    const mounted = runtime.getComponent();
-    expect(mounted).toBeDefined();
-    expect(mounted?.render(80)[0]).toContain("#issue-a");
-    expect(mounted?.render(80).join("\n")).not.toContain("Open bit issues");
-    expect(runtime.tui.focusedComponent).not.toBe(mounted ?? null);
+    expect(listCalls).toBe(1);
+    expect(runtime.hasResidentPanel()).toBe(false);
+    const editor = runtime.tui.focusedComponent;
 
     const bitIssuesCommand = runtime.commands.get("bit-issues");
     if (bitIssuesCommand === undefined)
       throw new Error("bit-issues command missing");
-    const callsBeforeCommand = listCalls;
-    await bitIssuesCommand.handler("", runtime.context);
-    await Bun.sleep(0);
-    expect(listCalls).toBe(callsBeforeCommand + 1);
-    const focused = runtime.getComponent();
-    expect(focused).toBeDefined();
-    expect(runtime.tui.focusedComponent).toBe(focused ?? null);
-    expect(
-      (
-        runtime.getComponent() as RuntimeComponent & {
-          getSelectedIssueId(): string | undefined;
-        }
-      ).getSelectedIssueId(),
-    ).toBe("issue-a");
+    const { component, closed } = await runtime.openOverlay(() =>
+      bitIssuesCommand.handler("", runtime.context),
+    );
+    expect(listCalls).toBe(2);
+    expect(runtime.tui.focusedComponent).toBe(component);
+    expect(component.render(80)[0]).toContain("#issue-a");
+    expect(runtime.hasResidentPanel()).toBe(false);
 
-    const callsBeforeR = listCalls;
-    runtime.getComponent()?.handleInput?.("r");
+    component.handleInput?.("r");
     await Bun.sleep(0);
-    expect(listCalls).toBeGreaterThan(callsBeforeR);
+    expect(listCalls).toBe(3);
 
-    runtime.getComponent()?.handleInput?.("q");
-    expect(runtime.getComponent()).toBeUndefined();
+    component.handleInput?.("q");
+    await closed;
+    expect(runtime.tui.focusedComponent).toBe(editor);
     await runtime.emit("agent_settled");
     await Bun.sleep(0);
-    expect(runtime.getComponent()).toBeUndefined();
+    expect(runtime.hasResidentPanel()).toBe(false);
 
     const bitIssuesShortcut = runtime.shortcuts.get("ctrl+alt+i");
     if (bitIssuesShortcut === undefined)
       throw new Error("bit-issues shortcut missing");
-    await bitIssuesShortcut.handler(runtime.context);
-    expect(runtime.getComponent()).toBeDefined();
+    const shortcut = await runtime.openOverlay(() =>
+      bitIssuesShortcut.handler(runtime.context),
+    );
+    expect(shortcut.component.render(80)[0]).toContain("#issue-a");
     await runtime.emit("session_shutdown");
-    expect(runtime.getComponent()).toBeUndefined();
+    await shortcut.closed;
+    expect(runtime.getOverlay()).toBeUndefined();
+    expect(runtime.hasResidentPanel()).toBe(false);
     expect(runtime.hasTerminalInput()).toBe(false);
   });
 });
@@ -596,14 +627,19 @@ describe("project memory browser lifecycle", () => {
     const command = runtime.commands.get("project-memory");
     if (command === undefined)
       throw new Error("project-memory command missing");
-    await command.handler("", runtime.context);
-    await command.handler("", runtime.context);
+    for (let i = 0; i < 2; i++) {
+      const { component, closed } = await runtime.openOverlay(() =>
+        command.handler("", runtime.context),
+      );
+      component.handleInput?.("escape");
+      await closed;
+    }
     expect(runtime.notifications).toEqual([
       "Project memory unavailable: memory is unavailable",
     ]);
   });
 
-  test("background-mounts, focuses, refreshes, and disposes memory-only state", async () => {
+  test("keeps memory out of the footer while leaving the child panel usable", async () => {
     const runtime = createIssueRuntime();
     let aggregateCalls = 0;
     const aggregate: MemoryAggregate = {
@@ -651,51 +687,57 @@ describe("project memory browser lifecycle", () => {
       cli: source,
       trust: { trustedRoots: ["/repo"] },
     });
-    setupChildRuns(runtime.pi, {
-      agentMemory: memory,
-      childExecution: false,
-    });
+    const childRuns = setupChildRuns(runtime.pi, { agentMemory: memory });
 
     await runtime.emit("session_start");
     await Bun.sleep(0);
-    expect(runtime.getComponent()?.render(100)[0]).toContain(
-      "project/architecture.md",
-    );
-    expect(runtime.getComponent()?.render(100).join("\n")).not.toContain(
-      "Project memory",
-    );
+    expect(aggregateCalls).toBe(1);
+    expect(runtime.hasResidentPanel()).toBe(false);
 
-    const callsAfterSessionStart = aggregateCalls;
-    await runtime.emit("agent_settled");
-    await Bun.sleep(0);
-    expect(aggregateCalls).toBe(callsAfterSessionStart);
+    childRuns.registry.beginInvocation({
+      toolCallId: "child-call",
+      source: "subagent",
+      label: "subagent",
+      runs: [{ agent: "test-agent", task: "child task", taskIndex: 0 }],
+    });
+    childRuns.ensureVisible(runtime.context);
+    const resident = runtime.getComponent();
+    expect(resident?.render(100)).toEqual([
+      expect.stringContaining("test-agent — child task"),
+    ]);
+
     const subagents = runtime.commands.get("subagents");
     if (subagents === undefined) throw new Error("subagents command missing");
     await subagents.handler("", runtime.context);
-    expect(aggregateCalls).toBe(callsAfterSessionStart);
+    expect(runtime.tui.focusedComponent).toBe(resident ?? null);
+    expect(aggregateCalls).toBe(1);
 
     const command = runtime.commands.get("project-memory");
     if (command === undefined)
       throw new Error("project-memory command missing");
-    const callsBeforeCommand = aggregateCalls;
-    await command.handler("", runtime.context);
-    expect(aggregateCalls).toBe(callsBeforeCommand + 1);
-    expect(
-      (
-        runtime.getComponent() as RuntimeComponent & {
-          getSelectedMemoryPath(): string | undefined;
-        }
-      ).getSelectedMemoryPath(),
-    ).toBe("project/architecture.md");
-    expect(runtime.tui.focusedComponent).toBe(runtime.getComponent() ?? null);
+    const { component, closed } = await runtime.openOverlay(() =>
+      command.handler("", runtime.context),
+    );
+    expect(aggregateCalls).toBe(2);
+    expect(runtime.tui.focusedComponent).toBe(component);
+    expect(component.render(100).join("\n")).toContain(
+      "project/architecture.md",
+    );
+    expect(resident?.render(100)).toEqual([
+      expect.stringContaining("test-agent — child task"),
+    ]);
 
-    const callsBeforeR = aggregateCalls;
-    runtime.getComponent()?.handleInput?.("r");
+    component.handleInput?.("r");
     await Bun.sleep(0);
-    expect(aggregateCalls).toBeGreaterThan(callsBeforeR);
+    expect(aggregateCalls).toBe(3);
+
+    component.handleInput?.("q");
+    await closed;
+    expect(runtime.tui.focusedComponent).toBe(resident ?? null);
+    expect(runtime.getComponent()).toBe(resident);
 
     await runtime.emit("session_shutdown");
-    expect(runtime.getComponent()).toBeUndefined();
+    expect(runtime.hasResidentPanel()).toBe(false);
     expect(runtime.hasTerminalInput()).toBe(false);
   });
 });

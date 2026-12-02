@@ -1,9 +1,8 @@
 # Coordination browser
 
-pi-harness exposes child runs, open local `bit issue` records, and project
-memory in one resident full-width TUI browser between the chat editor and
-statusline. It deliberately uses one `belowEditor` widget and one focus owner
-for all sources.
+Pi shows subagent and workflow runs in a resident full-width panel between the
+editor and statusline. Open local `bit issue` records and project memory never
+appear in that panel; browse them on demand in a separate overlay.
 
 ## Behavior
 
@@ -16,26 +15,16 @@ for all sources.
   both `subagent` and `workflow` invocations, including retained completions.
 - The first child invocation mounts the browser in pi's `belowEditor` widget
   slot without stealing focus from the main editor.
-- When `bit-task` is enabled, `session_start` refreshes open issues in the
-  current Git repository. One or more open issues also mount the browser without
-  stealing editor focus. Closed issues are never listed.
-- The browser has no aggregate header, source counts, or source section titles.
-  One flat scrollable list places child rows first, open issue rows second, and
-  project-memory rows last at the same visual level. Issues are sorted by
-  `updated_at` descending and stable issue id; memory is sorted by path and
-  capped to the same 50-entry bounded index used for startup recall. Child
-  status icons use the active theme's semantic status colors (`success`,
-  `error`, and the existing warning/dim mappings), and overlong rows end with a
-  width-safe ellipsis.
-- The browser receives the full terminal content width and remains in normal
-  layout flow, so it does not cover chat or editor content.
-- Its height is approximately one quarter of the terminal, clamped to 4–10
-  lines. The cap preserves useful editor and conversation space on common
-  24-row and 40-row terminals; extremely short terminals may still be tight.
-- `/subagents` or `Ctrl+Alt+S` shows and focuses the browser with a child row
-  preferred. `/bit-issues` or `Ctrl+Alt+I` refreshes and focuses it with an
-  issue row preferred. `/project-memory` or `Ctrl+Alt+M` refreshes and focuses
-  it with a project-memory row preferred.
+- The resident panel stays in normal layout flow and uses at most three lines.
+  Child status icons use the active theme's semantic status colors, and
+  overlong rows end with a width-safe ellipsis.
+- `/subagents` or `Ctrl+Alt+S` shows and focuses the child panel.
+  `/bit-issues` or `Ctrl+Alt+I` refreshes open issues and opens the coordination
+  overlay with an issue row preferred. `/project-memory` or `Ctrl+Alt+M` does
+  the same for project memory. Neither command mounts or changes the child panel.
+- The overlay lists child runs, open issues, and project memory in a flat list.
+  Issues are sorted by `updated_at` descending and stable issue id; memory is
+  sorted by path and capped at the 50-entry index used for startup recall.
 - When a cursor-aware editor has focus, Down keeps its native cursor/history
   behavior. If native Down changes neither editor text nor cursor at the bottom
   boundary, focus moves to the browser with its current run selected.
@@ -46,19 +35,15 @@ for all sources.
 - pi currently has a public focus setter but no public focus getter. The one
   private getter seam is capability-isolated. If a pi update removes or changes
   it, the resident list becomes passive, Down is left entirely to the editor,
-  and the explicit browser commands open a fresh public `ui.custom` overlay. The
-  degradation warns once and never disables child execution or other harness
-  features.
-- `Esc` returns focus to the main editor while leaving the browser visible.
-- `q` hides the browser. Automatic issue refresh does not remount an explicitly
-  hidden browser. A new child run or either explicit browser command shows it
-  again.
-- In the resident list, Up/Down, `j`/`k`, and PageUp/PageDown select across all
-  row kinds. Enter or Right opens the selected child, issue, or project-memory
-  entry. `x` aborts the selected active child invocation; parallel, chain, and
-  workflow siblings in that invocation stop together. Completed children,
-  issue rows, and memory rows remain unchanged. `r` refreshes open issues and
-  project memory without polling or relay-backed watch behavior.
+  and `/subagents` opens a public `ui.custom` overlay with only child runs.
+  The degradation warns once and never disables child execution.
+- In the resident panel, `Esc` returns focus to the editor and `q` hides the
+  panel until a new child run or `/subagents` shows it again. In the coordination
+  overlay, either key closes it and restores the previous focus.
+- Up/Down, `j`/`k`, and PageUp/PageDown select rows. Enter or Right opens the
+  selected entry. `x` aborts the selected active child invocation; parallel,
+  chain, and workflow siblings in that invocation stop together. In the
+  coordination overlay, `r` refreshes open issues and project memory.
 - Child, issue, and project-memory details use the same focused, zero-margin
   full-terminal overlay, covering the resident panes in both dimensions.
   Project-memory detail is read-only and shows its path, description, content,
@@ -79,9 +64,9 @@ for all sources.
 Closing, hiding, or unfocusing the browser never cancels child execution. Only
 an explicit `x` on an active child requests termination, records
 `user-killed`, and preserves normal persistence and parent completion delivery.
-Issue refresh also runs after the agent settles, when the panel gains focus,
-on explicit refresh, and immediately before issue detail loading. Project
-memory refresh is intentionally narrower because its aggregate may invoke many
+Issue refresh runs at session start, after the agent settles, on explicit
+refresh, and immediately before issue detail loading. Project memory refresh
+is intentionally narrower because its aggregate may invoke many
 bounded Git/bit commands: it runs at session start, on `r`, through the explicit
 memory command/shortcut, and after a successful `memory_update`. Refresh is
 single-flight and session-generation guarded; failures retain a stale
@@ -184,10 +169,10 @@ raw source data.
 
 ## Interactive smoke check
 
-1. Start pi in a Git repository with an open local bit issue, or launch a
-   parallel `subagent` call / multi-task `workflow`.
-2. Confirm one full-width combined list appears below the editor and above the
-   statusline without taking editor focus.
+1. Start Pi in a Git repository with an open local bit issue and project memory.
+   Confirm neither appears under the editor.
+2. Launch a parallel `subagent` call or a multi-task `workflow`. Confirm only
+   child runs appear below the editor without taking focus.
 3. In a multi-line draft, press Down and confirm native cursor movement still
    works; at the bottom boundary, press Down again and confirm list focus.
 4. Select a running child, press Enter, and confirm its full-terminal detail
@@ -196,14 +181,16 @@ raw source data.
    remains fixed; press End and confirm live-follow resumes.
 6. Press Escape and confirm focus returns to the resident list, then Escape
    again and confirm normal editor input continues.
-7. Select an issue, press Enter, and confirm its body and comments appear
-   without entering chat/session history. Use `r` to refresh closed/open state.
-8. Press `q`, trigger an automatic refresh, and confirm the browser stays
-   hidden; then run `/subagents` or `/bit-issues` and confirm it reappears.
+7. Run `/bit-issues` and select an issue. Confirm its body and comments appear
+   without entering chat/session history. Close the detail, use `r` to refresh,
+   then press `q` and confirm the child panel is unchanged. Run `/project-memory`
+   and confirm it opens the overlay with a memory entry selected.
+8. Close the overlay, focus the child panel, and press `q`. Confirm it stays
+   hidden on refresh and reappears on `/subagents`.
 9. With the private focus capability disabled in a test runtime, confirm Down
    remains native and `/subagents` opens/closes the public overlay fallback.
 10. Start a disposable child invocation, select one of its rows, press `x`, and
     confirm every active sibling in that invocation changes to `user-killed`
     after SIGTERM/SIGKILL cleanup while a completion reaches the parent.
-11. Resume the parent session and confirm completed transcripts open from the
-    beginning and remain scrollable within the documented retention bounds.
+11. Resume the parent session, run `/subagents`, and confirm completed
+    transcripts open from the beginning and remain scrollable.
