@@ -119,7 +119,7 @@ const markAsProject = async (root: string): Promise<void> => {
 };
 
 const runGit = async (cwd: string, args: string[]): Promise<void> => {
-  const process = Bun.spawn(["git", ...args], {
+  const process = Bun.spawn(["git", "-c", "commit.gpgSign=false", ...args], {
     cwd,
     stdout: "pipe",
     stderr: "pipe",

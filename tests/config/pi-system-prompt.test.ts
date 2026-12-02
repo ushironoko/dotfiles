@@ -22,9 +22,7 @@ describe("global pi system prompt", () => {
 
     expect(prompt).toContain("expert coding assistant operating inside pi");
     expect(prompt).toContain("Available tools:");
-    expect(prompt).toContain(
-      "Use read to examine files instead of cat or sed.",
-    );
+    expect(prompt).toContain("Prefer bash for general work");
     expect(prompt).toContain("Use edit for precise changes");
     expect(prompt).toContain("Be concise in your responses.");
     expect(prompt).toContain(
@@ -37,19 +35,17 @@ describe("global pi system prompt", () => {
   test("teaches agents to use the warmed Hearth graph efficiently", async () => {
     const prompt = await readFile(PROMPT_PATH, "utf8");
 
-    expect(prompt).toContain("When `hearth_graph` is available");
-    expect(prompt).toContain(
-      "Successful `read` and `grep` calls warm its module index",
-    );
-    expect(prompt).toContain("read-only structural index");
-    expect(prompt).toContain("comprehensive codebase exploration");
+    expect(prompt).toContain("`find` reuses resident file discovery");
+    expect(prompt).toContain("`read` and `grep` calls warm the module graph");
     expect(prompt).toContain("change-impact analysis");
+    expect(prompt).toContain("use `hearth_graph`");
     expect(prompt).toContain(
-      "`symbols`, `outline`, `search`, and `definitions`",
+      "`symbols`, `outline`, `search`, and `definitions` locate code",
     );
-    expect(prompt).toContain("`deps`, `rdeps`, and `neighborhood`");
-    expect(prompt).toContain("identify affected areas");
-    expect(prompt).toContain("verify exact source with `read` before editing");
+    expect(prompt).toContain(
+      "`deps`, `rdeps`, and `neighborhood` trace dependencies",
+    );
+    expect(prompt).toContain("Verify relevant source before editing");
   });
 
   test("requires autonomous execution, retry, and complete reporting", async () => {

@@ -68,13 +68,11 @@ const IMAGE_MIME = {
   bmp: "image/bmp",
 } as const;
 
-const JPEG_SIGNATURE = Buffer.from([0xff, 0xd8, 0xff]);
+const JPEG_SIGNATURE = Buffer.from("ffd8ff", "hex");
 const JPEG_MARKER_OFFSET = JPEG_SIGNATURE.length;
-const JPEG_LS_MARKER = 0xf7;
+const JPEG_LS_MARKER = 247;
 
-const PNG_SIGNATURE = Buffer.from([
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-]);
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 const PNG_CHUNK_LENGTH_BYTES = 4;
 const PNG_CHUNK_TYPE_BYTES = 4;
 const PNG_CHUNK_CRC_BYTES = 4;

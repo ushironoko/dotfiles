@@ -113,7 +113,14 @@ const setupRepo = async (branch = "feature/pi-bit-task"): Promise<TestRepo> => {
   ]);
   await fs.writeFile(join(repo, "README.md"), "fixture\n");
   await runChecked("git", ["-C", repo, "add", "README.md"]);
-  await runChecked("git", ["-C", repo, "commit", "-q", "-m", "initial"]);
+  await runChecked("git", [
+    "-C",
+    repo,
+    "commit",
+    "--no-gpg-sign",
+    "-qm",
+    "initial",
+  ]);
 
   await fs.writeFile(
     join(bin, "gwq"),
@@ -440,7 +447,14 @@ describe("pi-harness bit-task integration", () => {
     ]);
     await fs.writeFile(join(repoB, "README.md"), "repo b\n");
     await runChecked("git", ["-C", repoB, "add", "README.md"]);
-    await runChecked("git", ["-C", repoB, "commit", "-q", "-m", "initial"]);
+    await runChecked("git", [
+      "-C",
+      repoB,
+      "commit",
+      "--no-gpg-sign",
+      "-qm",
+      "initial",
+    ]);
     await runChecked("git", [
       "-C",
       repoB,
