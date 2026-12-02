@@ -264,8 +264,6 @@ export class ChildRunsBrowserComponent implements ComponentLike, Focusable {
 
   render(width: number): string[] {
     const safeWidth = Math.max(1, width);
-    // The browser participates in normal layout flow with chat, editor, status
-    // rows, and footer. Keep all combined sources within the three-row cap.
     const height = Math.max(
       1,
       Math.min(Math.floor(this.tui.terminal.rows / 4), 3),
@@ -463,6 +461,9 @@ export class ChildRunsBrowserComponent implements ComponentLike, Focusable {
         status = `Open bit issues unavailable: ${issueSnapshot.error}`;
       } else if (memorySnapshot?.error !== undefined) {
         status = `Project memory unavailable: ${memorySnapshot.error}`;
+      }
+      if (status === undefined && (issueSnapshot || memorySnapshot)) {
+        status = "No coordination records.";
       }
       return status === undefined ? [] : [line(status, width)];
     }
@@ -1418,11 +1419,10 @@ export class ChildRunsPanelController {
   private detailClose: (() => void) | undefined;
   private detailPromise: Promise<void> | undefined;
   private detailIssueId: string | undefined;
-  private fallbackClose: (() => void) | undefined;
-  private fallbackPromise: Promise<void> | undefined;
+  private browserClose: (() => void) | undefined;
+  private browserPromise: Promise<void> | undefined;
   private focusDegraded = false;
   private focusWarningShown = false;
-  private hiddenByUser = false;
   private readonly keybindings: KeybindingsLike = {
     matches: (data, keybinding) =>
       this.editor?.keybindings?.matches(data, keybinding) ??
@@ -1435,29 +1435,23 @@ export class ChildRunsPanelController {
   ) {}
 
   ensureVisible(ctx: BrowserContextLike): void {
-    this.hiddenByUser = false;
-    this.show(ctx, false);
+    this.show(ctx);
   }
 
-  ensureVisibleForIssues(ctx: BrowserContextLike): void {
-    if (this.hiddenByUser) return;
-    this.show(ctx, false);
+  async showAndFocus(ctx: BrowserContextLike): Promise<void> {
+    if (!this.show(ctx) || this.focusBrowser()) return;
+    const { ui } = this;
+    if (ui !== undefined) await this.openBrowserOverlay(ui, "child");
   }
 
-  ensureVisibleForMemory(ctx: BrowserContextLike): void {
-    if (this.hiddenByUser) return;
-    this.show(ctx, false);
-  }
-
-  async showAndFocus(
+  async browseCoordination(
     ctx: BrowserContextLike,
-    preferred: BrowserSelection["kind"] = "child",
-    refreshOnFocus = true,
+    preferred: Exclude<BrowserSelection["kind"], "child">,
   ): Promise<void> {
-    this.hiddenByUser = false;
-    if (!this.show(ctx, false, preferred)) return;
-    if (this.focusBrowser(preferred, refreshOnFocus)) return;
-    await this.openFallbackBrowser(preferred, refreshOnFocus);
+    if (ctx.mode !== "tui" || this.state === "disposed") return;
+    const ui = ctx.ui as unknown as WidgetUiLike;
+    this.ui = ui;
+    await this.openBrowserOverlay(ui, preferred);
   }
 
   dispose(): void {
@@ -1468,8 +1462,8 @@ export class ChildRunsPanelController {
       this.options.bitIssues?.cancelDetail(this.detailIssueId);
       this.detailIssueId = undefined;
     }
-    this.fallbackClose?.();
-    this.fallbackClose = undefined;
+    this.browserClose?.();
+    this.browserClose = undefined;
     if (this.isResidentFocused()) this.restoreFocus();
     if (this.state === "mounted") {
       this.ui?.setWidget(CHILD_RUNS_WIDGET_KEY, undefined);
@@ -1488,19 +1482,9 @@ export class ChildRunsPanelController {
     return this.state;
   }
 
-  private show(
-    ctx: BrowserContextLike,
-    focus: boolean,
-    preferred?: BrowserSelection["kind"],
-  ): boolean {
+  private show(ctx: BrowserContextLike): boolean {
     if (ctx.mode !== "tui" || this.state === "disposed") return false;
-    if (this.state === "mounted") {
-      if (preferred !== undefined) this.component?.prefer(preferred);
-      if (focus && !this.focusBrowser(preferred)) {
-        void this.openFallbackBrowser(preferred);
-      }
-      return true;
-    }
+    if (this.state === "mounted") return true;
 
     const ui = ctx.ui as unknown as WidgetUiLike;
     this.ui = ui;
@@ -1518,12 +1502,10 @@ export class ChildRunsPanelController {
             (runId) => this.openDetail(runId),
             () => this.restoreFocus(),
             () => this.hide(),
-            this.bitIssueBindings(),
+            undefined,
             theme,
             (runId) => this.killRun(runId),
-            this.agentMemoryBindings(),
           );
-          if (preferred !== undefined) component.prefer(preferred);
           this.component = component;
           return component;
         },
@@ -1533,9 +1515,6 @@ export class ChildRunsPanelController {
         throw new Error("widget factory did not mount a component");
       }
       this.state = "mounted";
-      if (focus && !this.focusBrowser(preferred)) {
-        void this.openFallbackBrowser(preferred);
-      }
       return true;
     } catch (error) {
       this.state = "unmounted";
@@ -1549,23 +1528,19 @@ export class ChildRunsPanelController {
     }
   }
 
-  private async openFallbackBrowser(
-    preferred?: BrowserSelection["kind"],
-    refreshOnFocus = true,
+  private async openBrowserOverlay(
+    ui: WidgetUiLike,
+    preferred: BrowserSelection["kind"],
   ): Promise<void> {
-    const { ui } = this;
-    if (ui?.custom === undefined || this.state !== "mounted") {
-      ui?.notify(
-        "Coordination browser focus requires custom TUI support on this pi version.",
-        "warning",
-      );
+    if (ui.custom === undefined) {
+      ui.notify("Browser overlay requires custom TUI support.", "warning");
       return;
     }
-    if (this.fallbackPromise !== undefined) return this.fallbackPromise;
+    if (this.browserPromise !== undefined) return this.browserPromise;
 
-    let fallbackPromise: Promise<void>;
+    let browserPromise: Promise<void>;
     try {
-      fallbackPromise = ui.custom<void>(
+      browserPromise = ui.custom<void>(
         (tui, theme, keybindings, done) => {
           let closed = false;
           const close = () => {
@@ -1573,7 +1548,7 @@ export class ChildRunsPanelController {
             closed = true;
             done(undefined);
           };
-          this.fallbackClose = close;
+          this.browserClose = close;
           const component = new ChildRunsBrowserComponent(
             this.registry,
             tui,
@@ -1581,16 +1556,15 @@ export class ChildRunsPanelController {
             (runId) => this.openDetail(runId),
             close,
             () => {
-              this.hide();
               close();
+              if (preferred === "child") this.hide();
             },
-            this.bitIssueBindings(),
+            preferred === "child" ? undefined : this.bitIssueBindings(),
             theme,
             (runId) => this.killRun(runId),
-            this.agentMemoryBindings(),
+            preferred === "child" ? undefined : this.agentMemoryBindings(),
           );
-          if (preferred !== undefined) component.prefer(preferred);
-          if (refreshOnFocus) void this.options.refreshBitIssues?.();
+          component.prefer(preferred);
           return component;
         },
         {
@@ -1604,25 +1578,22 @@ export class ChildRunsPanelController {
         },
       );
     } catch (error) {
-      ui.notify(
-        `Coordination browser fallback could not open: ${String(error)}`,
-        "warning",
-      );
+      ui.notify(`Browser overlay could not open: ${String(error)}`, "warning");
       return;
     }
 
-    this.fallbackPromise = fallbackPromise;
-    await fallbackPromise
+    this.browserPromise = browserPromise;
+    await browserPromise
       .catch((error) => {
         ui.notify(
-          `Coordination browser fallback could not open: ${String(error)}`,
+          `Browser overlay could not open: ${String(error)}`,
           "warning",
         );
       })
       .finally(() => {
-        if (this.fallbackPromise !== fallbackPromise) return;
-        this.fallbackPromise = undefined;
-        this.fallbackClose = undefined;
+        if (this.browserPromise !== browserPromise) return;
+        this.browserPromise = undefined;
+        this.browserClose = undefined;
       });
   }
 
@@ -1946,10 +1917,7 @@ export class ChildRunsPanelController {
     if (isEditorLike(candidate)) this.editor = candidate;
   }
 
-  private focusBrowser(
-    preferred?: BrowserSelection["kind"],
-    refreshOnFocus = true,
-  ): boolean {
+  private focusBrowser(): boolean {
     if (
       this.state !== "mounted" ||
       this.component === undefined ||
@@ -1960,14 +1928,12 @@ export class ChildRunsPanelController {
     if (focused === undefined || focused === null) return false;
     this.captureFocusTarget(focused);
     if (this.returnFocus === undefined || this.tui === undefined) return false;
-    if (preferred !== undefined) this.component.prefer(preferred);
     const result = setFocusSafely(this.tui, this.component);
     if (!result.ok) {
       this.degradeFocus(result.reason);
       return false;
     }
     this.tui.requestRender();
-    if (refreshOnFocus) void this.options.refreshBitIssues?.();
     return true;
   }
 
@@ -2009,25 +1975,14 @@ export class ChildRunsPanelController {
     }
     if (this.focusWarningShown) return;
     this.focusWarningShown = true;
-    const fallbackKeys = [
-      "/subagents",
-      this.options.bitIssues === undefined ? undefined : "/bit-issues",
-      this.options.agentMemory === undefined ? undefined : "/project-memory",
-      "Ctrl+Alt+S",
-      this.options.bitIssues === undefined ? undefined : "Ctrl+Alt+I",
-      this.options.agentMemory === undefined ? undefined : "Ctrl+Alt+M",
-    ]
-      .filter((item): item is string => item !== undefined)
-      .join(", ");
     this.ui?.notify(
-      `Coordination browser focus degraded: ${reason}. Use ${fallbackKeys} for the public overlay fallback.`,
+      `Child-session browser focus degraded: ${reason}. Use /subagents or Ctrl+Alt+S to open the overlay.`,
       "warning",
     );
   }
 
   private hide(): void {
     if (this.state !== "mounted") return;
-    this.hiddenByUser = true;
     if (this.isResidentFocused()) this.restoreFocus();
     this.state = "unmounted";
     this.component = undefined;

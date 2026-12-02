@@ -125,7 +125,7 @@ export interface SetupChildRunsOptions {
 }
 
 type CoordinationRefreshOutcome =
-  | { readonly ok: true; readonly count: number }
+  | { readonly ok: true }
   | {
       readonly ok: false;
       readonly kind: string;
@@ -138,7 +138,6 @@ interface CoordinationRefreshSource {
 
 const createCoordinationRefresher = (
   source: CoordinationRefreshSource | undefined,
-  ensureVisible: (ctx: RuntimeContextLike) => void,
   unavailableLabel: string,
 ): ((ctx: RuntimeContextLike, explicit?: boolean) => Promise<void>) => {
   let lastExplicitWarning: string | undefined;
@@ -148,7 +147,6 @@ const createCoordinationRefresher = (
     const outcome = await source.refresh(cwd);
     if (outcome.ok) {
       lastExplicitWarning = undefined;
-      if (outcome.count > 0) ensureVisible(ctx);
       return;
     }
     if (!explicit) return;
@@ -185,15 +183,12 @@ const setupChildRuns = (
     : undefined;
   const { agentMemory } = options;
   let activeContext: RuntimeContextLike | undefined;
-  let panel: ChildRunsPanelController;
   const refreshBitIssues = createCoordinationRefresher(
     bitIssues,
-    (ctx) => panel.ensureVisibleForIssues(ctx),
     "Open bit issues unavailable",
   );
   const refreshAgentMemory = createCoordinationRefresher(
     agentMemory,
-    (ctx) => panel.ensureVisibleForMemory(ctx),
     "Project memory unavailable",
   );
   const refreshCoordination = async (
@@ -260,7 +255,7 @@ const setupChildRuns = (
           },
         )
       : undefined;
-  panel = new ChildRunsPanelController(registry, {
+  const panel = new ChildRunsPanelController(registry, {
     bitIssues,
     agentMemory,
     refreshBitIssues: async () => {
@@ -313,7 +308,7 @@ const setupChildRuns = (
         }
         return;
       }
-      await panel.showAndFocus(ctx, "child");
+      await panel.showAndFocus(ctx);
     },
   });
 
@@ -321,7 +316,7 @@ const setupChildRuns = (
     description: "Show and focus child sessions",
     handler: async (ctx) => {
       activeContext = ctx;
-      await panel.showAndFocus(ctx, "child");
+      await panel.showAndFocus(ctx);
     },
   });
 
@@ -340,7 +335,7 @@ const setupChildRuns = (
           return;
         }
         await refreshBitIssues(ctx, true);
-        await panel.showAndFocus(ctx, "issue", false);
+        await panel.browseCoordination(ctx, "issue");
       },
     });
 
@@ -349,7 +344,7 @@ const setupChildRuns = (
       handler: async (ctx) => {
         activeContext = ctx;
         await refreshBitIssues(ctx, true);
-        await panel.showAndFocus(ctx, "issue", false);
+        await panel.browseCoordination(ctx, "issue");
       },
     });
   }
@@ -369,7 +364,7 @@ const setupChildRuns = (
           return;
         }
         await refreshAgentMemory(ctx, true);
-        await panel.showAndFocus(ctx, "memory", false);
+        await panel.browseCoordination(ctx, "memory");
       },
     });
 
@@ -378,7 +373,7 @@ const setupChildRuns = (
       handler: async (ctx) => {
         activeContext = ctx;
         await refreshAgentMemory(ctx, true);
-        await panel.showAndFocus(ctx, "memory", false);
+        await panel.browseCoordination(ctx, "memory");
       },
     });
   }

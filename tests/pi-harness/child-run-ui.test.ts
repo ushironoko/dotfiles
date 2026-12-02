@@ -898,9 +898,9 @@ const setupCombined = async (
 };
 
 describe("combined coordination browser", () => {
-  test("renders nothing when every coordination source is empty", async () => {
+  test("shows an empty state when every coordination source is empty", async () => {
     const combined = await setupCombined([], 0, []);
-    expect(combined.component.render(80)).toEqual([]);
+    expect(combined.component.render(80)).toEqual(["No coordination records."]);
   });
 
   test("renders child and issue rows in one flat height budget", async () => {
