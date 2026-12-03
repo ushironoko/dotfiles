@@ -150,9 +150,9 @@ keyword = "ob"
 expansion = "or --browse"
 
 [[abbr]]
-keyword = "gal"
-expansion = "gcloud auth login --no-browser"
-
-[[abbr]]
 keyword = "cla"
 expansion = "claude"
+
+[[abbr]]
+keyword = "gal"
+expansion = "gcloud auth login --no-launch-browser"
