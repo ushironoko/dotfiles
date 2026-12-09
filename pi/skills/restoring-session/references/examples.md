@@ -1,25 +1,17 @@
 # Restoration examples
 
-## Standalone task after restart
+## Resume after compaction
 
-The current branch has open `[task:fix/parser-input#1:7] Reject invalid parser input`. Its body records the worktree and Target Files; comments contain a passing regression command and an unchecked adapter boundary.
+`[handoff:fix/parser-input] Reject invalid parser input` is open. Its latest snapshot says the parser test passed at `a1b2c3d` and the CLI adapter is unchecked. `git status` shows the same two modified files. Rerun `bun test tests/parser.test.ts`, report the status, then check the adapter.
 
-Read the issue and comments, inspect the recorded worktree and diff, adopt task id `7` unchanged and continue the remaining check. Do not create a parent or a plan file. Missing `parent:` is normal.
+## Snapshot and checkout disagree
 
-## Legacy parent-linked task
+The snapshot lists uncommitted changes, but `git status` is clean and a new commit exists. Report the difference and inspect the commit before continuing. Do not rewrite the snapshot to hide it.
 
-An older task has `parent: #12` and lacks Session Info. Read parent `#12` for the worktree and branch metadata. Adopt the task's existing id, verify the actual files and continue. A missing Plan section does not block restoration, and the old document is not regenerated.
+## Missing worktree
 
-Tasks can have different sequence numbers from their parent. Select them by branch, worktree and explicit links, not by assuming all issues share one sequence.
+The anchor names a worktree path that no longer exists. Report it, list `git worktree list`, and ask where to continue only if the branch is not checked out anywhere.
 
-## Closed work only
+## No anchor
 
-No open task matches. Read a bounded recent set of closed tasks for this branch and report what finished. Do not resurrect tasks, search the newest planning file or turn a legacy open parent into invented pending work.
-
-## Repeated restoration
-
-A task written by another harness has id `t_abc`. Pi adopts `t_abc` verbatim. A second restoration keeps the same id and issue; it creates no duplicate task or relinking comment.
-
-## Ambiguous identity
-
-The issue points to a worktree that no longer exists. Report the mismatch and inspect local Git/worktree evidence. Do not silently create or switch workspaces, change Session Info or remove files. Ask only if the correct ownership cannot be established safely.
+The branch has no `[handoff:...]` issue. Say there is nothing to restore and proceed with the user's request.

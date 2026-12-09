@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import type { HarnessPaths } from "../../lib/paths";
 
 export interface BridgeHookSpec {
@@ -11,25 +10,4 @@ export interface BridgeHookSpec {
   requiresTrust?: boolean;
 }
 
-const HOOK_OUTPUT_CAP_BYTES = 65_536;
-
-export const buildRegistry = (paths: HarnessPaths): BridgeHookSpec[] => [
-  {
-    id: "codex-stage-guard",
-    stage: "tool_call",
-    matcher: /^Workflow$/,
-    script: join(paths.claudeHooksDir, "pre_tool_use/codex_stage_guard.sh"),
-    timeoutMs: 10_000,
-    maxOutputBytes: HOOK_OUTPUT_CAP_BYTES,
-  },
-  {
-    id: "ultracode-codex-context",
-    stage: "before_agent_start",
-    script: join(
-      paths.claudeHooksDir,
-      "user_prompt_submit/ultracode_codex_context.sh",
-    ),
-    timeoutMs: 10_000,
-    maxOutputBytes: HOOK_OUTPUT_CAP_BYTES,
-  },
-];
+export const buildRegistry = (_paths: HarnessPaths): BridgeHookSpec[] => [];

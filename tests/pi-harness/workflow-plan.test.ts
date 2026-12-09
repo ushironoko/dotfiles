@@ -1,15 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-  DEFAULT_MAX_CONCURRENT_CHILDREN,
-  MAX_CONCURRENT_CHILDREN,
-  MIN_CONCURRENT_CHILDREN,
-} from "../../pi/extensions/pi-harness/features/child-runs/limits";
-import {
-  CODEX_AGENT_TYPES,
-  DEFAULT_FANOUT_AGENT_TYPE,
-  MAX_STAGE_TASKS,
   MAX_WORKFLOW_STAGES,
   MAX_WORKFLOW_TASKS,
   scopeRoot,
@@ -199,46 +189,25 @@ describe("validateWorkflowPlan structure", () => {
   });
 });
 
-describe("codex mandate", () => {
-  test("defaults a fan-out task without agentType to the codex reviewer", () => {
-    const stages = expectValid(plan([fanout([{ task: "review this" }])]));
-    expect(stages[0]?.tasks[0]?.agentType).toBe(DEFAULT_FANOUT_AGENT_TYPE);
-    expect(CODEX_AGENT_TYPES).toContain(DEFAULT_FANOUT_AGENT_TYPE);
+describe("agentType", () => {
+  test("requires agentType on fan-out tasks", () => {
+    expectErrors(plan([fanout([{ task: "review this" }])]), "agentType");
   });
 
-  test("rejects a fan-out stage whose roster is entirely non-codex", () => {
+  test("requires agentType on single tasks", () => {
     expectErrors(
+      plan([{ mode: "single", tasks: [{ task: "judge" }] }]),
+      "agentType",
+    );
+  });
+
+  test("accepts non-codex agents without any opt-out", () => {
+    expectValid(
       plan([
         fanout([
           { agentType: "claude", task: "review" },
           { agentType: "custom-reviewer", task: "review" },
         ]),
-      ]),
-      "stages[0]",
-      "codexSkip",
-    );
-  });
-
-  test("allows Claude +α tasks alongside a codex baseline", () => {
-    expectValid(
-      plan([
-        fanout([reviewerTask(), { agentType: "claude", task: "extra lens" }]),
-      ]),
-    );
-  });
-
-  test("codexSkip: true opts a fan-out stage out of the mandate", () => {
-    expectValid(
-      plan([
-        fanout([{ agentType: "claude", task: "review" }], { codexSkip: true }),
-      ]),
-    );
-  });
-
-  test("single stages carry no mandate", () => {
-    expectValid(
-      plan([
-        { mode: "single", tasks: [{ agentType: "claude", task: "judge" }] },
       ]),
     );
   });
@@ -373,67 +342,5 @@ describe("codex-runner writeScope", () => {
         fanout([runnerTask(["packages/a/**"]), reviewerTask()]),
       ]),
     );
-  });
-});
-
-describe("multi-model-workflows.md templates", () => {
-  // The skill reference is the user-facing contract for this validator; a
-  // template the validator rejects is a doc bug (found by review: single-mode
-  // stages without agentType shipped in Templates A/B).
-  test("documents the runtime scaling limits without stale fixed-pool values", () => {
-    const source = readFileSync(
-      join(
-        import.meta.dir,
-        "../../pi/skills/start-work/references/multi-model-workflows.md",
-      ),
-      "utf8",
-    );
-    expect(source).toContain(`up to ${MAX_WORKFLOW_STAGES} stages`);
-    expect(source).toContain(`up to ${MAX_WORKFLOW_TASKS} tasks in total`);
-    expect(source).toContain(
-      `A single fan-out stage may use all ${MAX_STAGE_TASKS} tasks`,
-    );
-    expect(source).toContain(
-      `By default, ${DEFAULT_MAX_CONCURRENT_CHILDREN} child processes`,
-    );
-    expect(source).toContain(
-      `from ${MIN_CONCURRENT_CHILDREN} through ${MAX_CONCURRENT_CHILDREN}`,
-    );
-    expect(source).toContain("shared FIFO pool");
-    expect(source).not.toContain("run 4-concurrent");
-    expect(source).not.toContain("Max 8 tasks per stage");
-  });
-
-  test("every complete plan template passes the validator", () => {
-    const source = readFileSync(
-      join(
-        import.meta.dir,
-        "../../pi/skills/start-work/references/multi-model-workflows.md",
-      ),
-      "utf8",
-    );
-    const fences = [...source.matchAll(/```json\n([\s\S]*?)```/g)].map(
-      (match) => match[1],
-    );
-    expect(fences.length).toBeGreaterThanOrEqual(3);
-    const plans = fences
-      .map((fence) => JSON.parse(fence))
-      .filter(
-        (parsed): parsed is Record<string, unknown> =>
-          typeof parsed === "object" &&
-          parsed !== null &&
-          Array.isArray((parsed as Record<string, unknown>).stages),
-      );
-    // Templates A, B, C are the complete plans; fragments (single-task
-    // examples) carry no stages and are exercised only as valid JSON above.
-    expect(plans.length).toBeGreaterThanOrEqual(3);
-    for (const candidate of plans) {
-      const result = validateWorkflowPlan(candidate);
-      if (!result.ok) {
-        throw new Error(
-          `template rejected by validator: ${result.errors.join("; ")}`,
-        );
-      }
-    }
   });
 });

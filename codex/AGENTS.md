@@ -3,16 +3,12 @@
 This is the Codex-native counterpart of `~/.claude/CLAUDE.md`. Communicate with
 the user in Japanese unless they request another language.
 
-## Required workflow
+## Working rules
 
 - Inspect the repository to uncover missing requirements; do not ask for facts
   that can be discovered locally.
-- Do not write upfront plan documents, enter plan mode, or require plan
-  approval for normal implementation. Use direct, verifiable work with a short
-  ownership/current-state record; do not move a full plan into an issue.
-- Use `start-work` before beginning non-trivial code changes.
-- Research current technical guidance when it can have changed. Prefer primary
-  and official sources.
+- When a decision depends on versions, APIs or practices that may have changed,
+  check current primary sources before deciding.
 - Pin exact dependency versions. Do not introduce ranges or `latest` unless the
   user explicitly requests them.
 - Do not commit, push, or create a pull request without the user's explicit
@@ -28,18 +24,7 @@ skill uses Claude-specific nouns, translate them to Codex as follows:
   agent from `~/.codex/agents`.
 - `Workflow` means Codex multi-agent orchestration: spawn bounded independent
   agents, wait for them, and synthesize their results in the parent thread.
-- `TaskList`, `TaskCreate`, and `TaskUpdate` refer to task/progress tracking,
-  not a requirement to create a plan. A bit-backed task needs a stable
-  compatibility id such as `codex-<session-seq>-<task-seq>` embedded in its
-  issue title. Native progress UI is optional and is not the identity source.
-  Record actual verification results on the immutable bit issue id, close that
-  exact id through the local CLI and reread its state. The legacy completion
-  adapter `bash ~/.codex/hooks/task_completed/bit_issue_update.sh <compat-id> <subject>`
-  is optional. Before invoking it, verify that its execution directory belongs
-  to the target repository and branch, and that its sole selected open issue
-  has the retained immutable issue id. Otherwise do not invoke it. Reread that
-  exact issue after it returns. A zero exit code,
-  `SubagentStop` or an `agent_id` does not prove successful closure.
+- `Write` and `Bash` mean the corresponding Codex file and shell tools.
 - For `EnterWorktree`, prefer a native Worktree task or Handoff when the current
   Codex surface supports it. A running local session cannot change its sandbox
   root: the explicit `hooks/worktree/create.sh` adapter only creates and records
@@ -50,8 +35,7 @@ skill uses Claude-specific nouns, translate them to Codex as follows:
   `bash ~/.codex/hooks/worktree/remove.sh`; it only removes clean,
   harness-created linked worktrees.
 - `AskUserQuestion` means asking a concise question only for missing
-  authorization, an unavailable requirement or a genuine ownership conflict.
-  Do not introduce a planning gate through a compatibility translation.
+  authorization or an unavailable requirement.
 - A manual Claude `/compact` instruction means the corresponding Codex compact
   action; never pretend a slash command ran when the current surface cannot run
   it.
@@ -63,21 +47,23 @@ output as cross-model evidence. If the user explicitly requires cross-model
 review, use an actually different provider or report that this extra guarantee
 is unavailable.
 
-## Subagent policy
+## Subagents
 
-- Use `codex-reviewer` for read-only plan, design, diff, and verification work.
-- Use `codex-poc` only in an explicitly supplied isolated linked worktree. It
+Subagents are optional. Use one when it buys something: independent read-heavy
+work, a lengthy check, a competing prototype, or an independent review.
+
+- `codex-reviewer` reviews read-only.
+- `codex-poc` runs only in an explicitly supplied isolated linked worktree. It
   must refuse the main checkout and must not commit or merge.
-- Use `codex-runner` for bounded write work whose target files or directory are
-  explicitly partitioned by the parent. It must not commit or overlap another
-  writer's scope.
-- Parallelize independent read-heavy work. For write-heavy work, partition paths
-  first and treat the parent's aggregate diff as authoritative.
-- Mystery audit/reader workflows may require more agents than the concurrency
-  cap. Run them in batches while preserving independent contexts and spoiler
-  boundaries.
+- `codex-runner` writes only within target files or a directory the parent
+  assigned. It must not commit or overlap another writer's scope.
+- For parallel writes, partition paths first and treat the parent's aggregate
+  diff as authoritative.
 
 ## TypeScript projects
+
+These are defaults for the user's own repositories and new code. In an existing
+codebase whose established conventions differ, follow the codebase.
 
 - If `pnpm-lock.yaml` exists, use pnpm. Otherwise, if `bun.lock` or `bun.lockb`
   exists, use Bun.
@@ -113,9 +99,6 @@ durable instruction files.
 ## Harness lifecycle gaps
 
 Codex supports the shared pre/post tool, permission, session, prompt, subagent,
-and stop hooks. It does not expose Claude's `Notification`, `TaskCompleted`,
-`WorktreeCreate`, or `WorktreeRemove` events directly. This harness maps
-notification to `Stop` and uses the verified explicit task/worktree commands
-above for the remaining lifecycle actions. `SubagentStop` is deliberately not
-treated as successful task completion because it also covers interrupted or
-failed agents.
+and stop hooks. It does not expose Claude's `Notification`, `WorktreeCreate`,
+or `WorktreeRemove` events directly. This harness maps notification to `Stop`
+and uses the explicit worktree commands above.

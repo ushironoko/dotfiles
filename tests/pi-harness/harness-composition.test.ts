@@ -113,7 +113,7 @@ describe("pi-harness coordination browser composition", () => {
     expect(registered.commands.has("bit-issues")).toBe(true);
     expect(registered.shortcuts.has("ctrl+alt+s")).toBe(true);
     expect(registered.shortcuts.has("ctrl+alt+i")).toBe(true);
-    expect(registered.tools).toContain("task_completed");
+    expect(registered.tools).toContain("worktree_create");
     expect(registered.tools).not.toContain("subagent");
     expect(registered.tools).not.toContain("subagent_status");
     expect(registered.tools).not.toContain("workflow");
@@ -160,7 +160,6 @@ describe("pi-harness coordination browser composition", () => {
         "workflow",
         "worktree_create",
         "worktree_remove",
-        "task_completed",
       ]),
     );
   });

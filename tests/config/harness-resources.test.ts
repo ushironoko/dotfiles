@@ -22,7 +22,12 @@ const RETIRED_ROLES = [
   "similarity",
   "tdd-reviewer",
 ];
-const RETIRED_SKILLS = ["dig", "plan-review", "permission-audit-analysis"];
+const RETIRED_SKILLS = [
+  "dig",
+  "plan-review",
+  "permission-audit-analysis",
+  "start-work",
+];
 const SHARED_SKILLS = [
   "create-pr",
   "empirical-prompt-tuning",
@@ -32,7 +37,6 @@ const SHARED_SKILLS = [
   "output-learn",
   "restoring-session",
   "smart-compact",
-  "start-work",
   "write-session",
 ];
 
@@ -43,9 +47,18 @@ describe("maintained harness resources", () => {
     );
     expect(settings.hooks).not.toHaveProperty("Stop");
     expect(settings.hooks).not.toHaveProperty("PostToolUse");
-    expect(settings.hooks.TaskCompleted[0]?.hooks[0]?.command).toBe(
-      "~/.claude/hooks/task-completed/bit-issue-update.sh",
-    );
+    for (const retired of [
+      "TaskCompleted",
+      "UserPromptSubmit",
+      "WorktreeCreate",
+      "WorktreeRemove",
+    ]) {
+      expect(settings.hooks).not.toHaveProperty(retired);
+    }
+    expect(settings.hooks.PreToolUse.map(({ matcher }) => matcher)).toEqual([
+      "Bash",
+    ]);
+    expect(settings.worktree).toEqual({ baseRef: "head" });
     expect(settings.hooks.Notification[0]?.hooks[0]?.command).toBe(
       "/Applications/asuku.app/Contents/MacOS/asuku-hook notification",
     );
@@ -67,7 +80,7 @@ describe("maintained harness resources", () => {
         "--no-index",
         "--",
         ...caches,
-        "claude/.claude/skills/start-work/SKILL.md",
+        "claude/.claude/skills/write-session/SKILL.md",
       ],
       { cwd: ROOT },
     );

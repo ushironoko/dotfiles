@@ -16,13 +16,10 @@ import {
   WORKTREE_CREATE_TERM_GRACE_MS,
 } from "../../lib/termination";
 import {
-  buildTaskCompletedArgs,
   buildWorktreeCreatePayload,
   buildWorktreeRemovePayload,
-  matchesTaskMarker,
 } from "./lifecycle";
 import {
-  TaskCompletedParameters,
   WorktreeCreateParameters,
   WorktreeRemoveParameters,
 } from "./parameters.generated";
@@ -75,20 +72,6 @@ const requireString = (
   const value = params[key];
   if (value.length === 0) {
     throw new Error(`${toolName} requires a non-empty parameter: ${key}`);
-  }
-  return value;
-};
-
-const optionalString = (
-  params: unknown,
-  key: string,
-  toolName: string,
-): string | undefined => {
-  if (!isRecord(params)) throw new Error(`${toolName} parameters are invalid`);
-  const value = params[key];
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") {
-    throw new Error(`${toolName} requires a string parameter: ${key}`);
   }
   return value;
 };
@@ -243,9 +226,6 @@ const textResult = (text: string, details?: unknown) => ({
   content: [{ type: "text" as const, text }],
   details,
 });
-
-const verificationSkipped = (taskId: string, reason: string) =>
-  textResult(`Task ${taskId} completed; verification skipped: ${reason}`);
 
 const isEnoent = (error: unknown): boolean =>
   isRecord(error) && error.code === "ENOENT";
@@ -555,10 +535,6 @@ export default function setupBitTask(
   });
   const creator = makeWorktreeCreator(config, deps);
   const removeScript = join(config.paths.codexHooksDir, "worktree/remove.sh");
-  const taskCompletedScript = join(
-    config.paths.codexHooksDir,
-    "task_completed/bit_issue_update.sh",
-  );
 
   pi.registerTool({
     name: "worktree_create",
@@ -848,117 +824,6 @@ export default function setupBitTask(
       throw new Error(
         `worktree_remove postcondition failed; directory still exists: ${canonicalPath}`,
       );
-    },
-  });
-
-  pi.registerTool({
-    name: "task_completed",
-    label: "Complete Task",
-    description:
-      "Close the local bit issue for a task after its completion was verified.",
-    parameters: TaskCompletedParameters,
-    async execute(
-      _toolCallId: string,
-      params: unknown,
-      _signal: AbortSignal | undefined,
-      _onUpdate: unknown,
-      ctx: CtxLike,
-    ) {
-      const cwd = deps.cwd ?? ctx.cwd ?? process.cwd();
-      const taskId = requireString(params, "task_id", "task_completed");
-      const taskSubject = optionalString(
-        params,
-        "task_subject",
-        "task_completed",
-      );
-      let completed: CommandResult;
-      try {
-        completed = await invokeCommand(
-          "bash",
-          [taskCompletedScript, ...buildTaskCompletedArgs(taskId, taskSubject)],
-          { cwd, env: childEnv(), timeoutMs: HOOK_TIMEOUT_MS },
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(`task_completed could not start: ${message}`);
-      }
-      if (completed.exitCode !== 0) {
-        throw commandFailure("task_completed", completed);
-      }
-
-      // Verification is fail-closed; only an unavailable `bit` executable may
-      // skip it. Git failures and all other bit failures are hard errors.
-      let branchResult: CommandResult;
-      try {
-        branchResult = await invokeCommand(
-          "git",
-          ["branch", "--show-current"],
-          { cwd, env: childEnv(), timeoutMs: COMMAND_TIMEOUT_MS },
-        );
-      } catch (error) {
-        throw new Error(
-          `task_completed verification failed: could not resolve current branch: ${errorMessage(error)}`,
-        );
-      }
-      const branch = branchResult.stdout.trim();
-      if (branchResult.exitCode !== 0 || branch === "") {
-        throw new Error(
-          `task_completed verification failed: current branch unavailable (exit code ${branchResult.exitCode})`,
-        );
-      }
-
-      let commonDirResult: CommandResult;
-      try {
-        commonDirResult = await invokeCommand(
-          "git",
-          ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-          { cwd, env: childEnv(), timeoutMs: COMMAND_TIMEOUT_MS },
-        );
-      } catch (error) {
-        throw new Error(
-          `task_completed verification failed: could not resolve Git common directory: ${errorMessage(error)}`,
-        );
-      }
-      const commonDir = commonDirResult.stdout.trim();
-      if (commonDirResult.exitCode !== 0 || commonDir === "") {
-        throw new Error(
-          `task_completed verification failed: Git common directory unavailable (exit code ${commonDirResult.exitCode})`,
-        );
-      }
-
-      let openResult: CommandResult;
-      try {
-        openResult = await invokeCommand("bit", ["issue", "list", "--open"], {
-          cwd,
-          env: childEnv({ GIT_DIR: commonDir }),
-          timeoutMs: COMMAND_TIMEOUT_MS,
-        });
-      } catch (error) {
-        if (isEnoent(error)) {
-          return verificationSkipped(taskId, "bit executable unavailable");
-        }
-        throw new Error(
-          `task_completed verification failed: could not start bit issue list: ${errorMessage(error)}`,
-        );
-      }
-      // bit is spawned directly, so a missing executable surfaces as ENOENT
-      // above; exit 127 means something DID run and failed — that is
-      // verifiable and must fail closed, not skip (re-review finding).
-      if (openResult.exitCode !== 0) {
-        throw new Error(
-          `task_completed verification failed: bit issue list exited with code ${openResult.exitCode}: ${outputTail(openResult.stderr)}`,
-        );
-      }
-      const stillOpen = openResult.stdout
-        .split(/\r?\n/)
-        .some((line) => matchesTaskMarker(line, branch, taskId));
-      if (stillOpen) {
-        throw new Error(
-          `task_completed postcondition failed; task marker remains open for ${taskId}`,
-        );
-      }
-
-      return textResult(`Task completed and verified: ${taskId}`);
     },
   });
 }

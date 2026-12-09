@@ -12,7 +12,7 @@ A dotfiles management system written in TypeScript/Bun that creates symbolic lin
 # Install dependencies
 bun install
 
-# Run tests (72 tests across 7 files)
+# Run tests (run outside the command sandbox; port binds and pnpm false-fail inside it)
 bun test
 bun test tests/core/symlink-manager.test.ts  # Run single test file
 

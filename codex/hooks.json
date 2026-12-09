@@ -29,18 +29,6 @@
         ]
       }
     ],
-    "UserPromptSubmit": [
-      {
-        "matcher": ".*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash \"$HOME/.codex/hooks/user_prompt_submit/ultracode_context.sh\"",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "Stop": [
       {
         "hooks": [

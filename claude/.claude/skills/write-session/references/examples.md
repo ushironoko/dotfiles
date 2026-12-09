@@ -1,25 +1,24 @@
-# Checkpoint examples
-
-## Useful progress
-
-Standalone issue `#42` owns a parser and its test. The regression now passes, but the public adapter has not been checked. Add one `Progress:` note with a safe command form or evidence reference, outcome, revision and remaining gap. Redact private identifiers rather than copying a raw command or path. No parent issue is needed.
-
-If scope changed, reread the body, check all other open owners including children, and update Target Files. Recheck open ownership immediately after the update and resolve overlap before editing.
-
-## No changes
-
-The latest note already contains the current result, scope and blocker. A second checkpoint writes nothing. Elapsed time alone does not justify another snapshot.
+# Snapshot examples
 
 ## Pause with uncommitted work
 
-Refer to the worktree already recorded in Session Info instead of copying its absolute path. Save a sanitized diff summary, safe evidence references for what passed, active child ownership and the first practical resume action. Preserve the files. Do not create a WIP commit, plan document or new parent just to pause.
+```text
+Snapshot 2026-12-09T14:05Z
+- state: parser rejects invalid input; src/parser.ts and tests/parser.test.ts modified, not committed
+- verified: bun test tests/parser.test.ts passes at a1b2c3d plus the uncommitted diff
+- decisions: validate at the boundary instead of inside each consumer, so callers keep receiving parsed values
+- blockers: none
+- next: check the CLI adapter in src/cli.ts still maps the new error to exit code 2
+```
 
-## Verified completion
+## Nothing changed
 
-Record the actual check, result and revision or safe evidence reference on the immutable bit issue id. Close that exact id through the local CLI and reread its closed state. Do not recreate or complete a native task merely to trigger a hook. If a legacy hook already started, establish that it finished, reread the exact issue and close it only if still open. If status is unknown, leave it open rather than racing fallback. Any optional adapter must select this exact immutable id from the target repository/branch; never trust its exit status alone.
+The latest snapshot already describes the current diff, checks and next action. Write nothing.
 
-## Legacy records
+## Handing off to another machine
 
-A prior session linked its task to a `[plan:...]` parent. Save current progress on the task. Do not compare that parent with any external file, regenerate its Plan section or require a migration before continuing.
+Push the branch only if the user asked for it. Otherwise say in `state` that the work exists only on this machine, and name the checkout path in the anchor body.
 
-Evaluate lasting verified knowledge separately using the host's existing memory mechanism. Temporary progress stays in the issue.
+## Finished work
+
+The PR merged. Add a final snapshot naming the merged PR and the last verified revision, then close the anchor.

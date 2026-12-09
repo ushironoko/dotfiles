@@ -31,7 +31,6 @@ import { format, resolveConfig } from "prettier";
 import { SubagentParameters } from "../pi/schemas/subagent";
 import { SubagentStatusParameters } from "../pi/schemas/subagent-status";
 import {
-  TaskCompletedParameters,
   WorktreeCreateParameters,
   WorktreeRemoveParameters,
 } from "../pi/schemas/bit-task";
@@ -66,7 +65,6 @@ const TARGETS: Target[] = [
     schemas: {
       WorktreeCreateParameters,
       WorktreeRemoveParameters,
-      TaskCompletedParameters,
     },
   },
   { feature: "workflow", schemas: { WorkflowParameters } },

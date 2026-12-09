@@ -32,7 +32,7 @@ Delete dead branches, redundant validators and one-caller forwarding layers befo
 
 ## Budget the process
 
-Do not write upfront plans, enter plan mode or require plan approval. Do not move the same plan into a parent issue or mandatory task breakdown. Use the existing `start-work` lifecycle for lightweight write ownership, and `restoring-session` / `write-session` for actual state and evidence. Do not create a second task store, decision log or memory system. Record important decisions and evidence pointers in the existing task issue. Pure investigations need no implementation worktree or task hierarchy unless they produce repository changes.
+Spend process only where it buys correctness. Work in small verifiable units instead of an upfront plan document. When work must survive a pause, compaction or a handoff, record state with `write-session` and resume with `restoring-session`; do not create another task store or decision log.
 
 Do not run whole-project format, lint or tests after each edit. Finish a coherent unit, format only owned files when the formatter supports it, then run the narrowest useful behavioral check and the required repository gates. Never format another worker's files. A package-wide formatter is an explicit batch operation after writers finish, not an invisible post-edit mutation.
 
@@ -42,9 +42,9 @@ Regex matches are not type analysis. Use the project's parser-aware lint and com
 
 The parent owns design, acceptance and synthesis. Keep small implementation work local. Delegate bounded independent exploration, lengthy checks, a genuinely uncertain prototype, or independent review. Every brief names the goal, exact files/revision, read/write scope, acceptance command and expected report. Pass paths and compact context, not raw transcripts.
 
-Use the harness's existing background tools and automatic completion. Do not poll or add a relay/judge agent merely to repeat another report. For fan-out use the configured Codex baseline: `codex-reviewer` for findings, `codex-poc` in isolated worktrees for competing builds, `codex-runner` for disjoint writes. All delegated Codex CLI launches use `~/.claude/hooks/lib/codex-stage.sh`, without `-m`. Do not launch another CLI from native Codex agents when their contract forbids nesting.
+Use the harness's existing background tools and automatic completion. Do not poll or add a relay/judge agent merely to repeat another report.
 
-The wrapper permits one write-mode process per Git worktree. Serialize shared-checkout runners or use separate worktrees for parallel writes. A subdirectory does not avoid the lock, and `--dir` does not confine filesystem access.
+Codex agents are optional: `codex-reviewer` for findings from another model family, `codex-poc` for a competing build in an isolated worktree, `codex-runner` for a scoped write. Use one when a second model family's view is worth its cost. Their Codex CLI launches go through `~/.claude/hooks/lib/codex-stage.sh` without `-m`. The wrapper permits one write-mode process per Git worktree, and `--dir` does not confine filesystem access.
 
 A fresh context is not a different model family. State the coverage actually obtained. Add another provider only when available and useful; never invent cross-model independence. One focused reviewer is enough unless distinct risks justify more. The parent's aggregate diff is authoritative for shared-checkout workers.
 

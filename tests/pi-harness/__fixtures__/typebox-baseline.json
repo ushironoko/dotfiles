@@ -86,20 +86,6 @@
       }
     }
   },
-  "task_completed": {
-    "type": "object",
-    "required": ["task_id"],
-    "properties": {
-      "task_id": {
-        "type": "string",
-        "description": "Stable task compatibility id"
-      },
-      "task_subject": {
-        "type": "string",
-        "description": "Human-readable completed task subject"
-      }
-    }
-  },
   "workflow": {
     "type": "object",
     "required": ["stages"],
@@ -126,19 +112,15 @@
                 }
               ]
             },
-            "codexSkip": {
-              "type": "boolean",
-              "description": "Explicit user opt-out from the codex mandate for this fan-out stage"
-            },
             "tasks": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["task"],
+                "required": ["agentType", "task"],
                 "properties": {
                   "agentType": {
                     "type": "string",
-                    "description": "Agent to run; fan-out tasks default to codex-reviewer (codex mandate)"
+                    "description": "Agent to run (e.g. a subagent definition name, or codex-reviewer / codex-runner / codex-poc)"
                   },
                   "task": {
                     "type": "string",

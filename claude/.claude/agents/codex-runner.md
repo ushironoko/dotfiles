@@ -1,8 +1,8 @@
 ---
 name: codex-runner
-description: Scoped write worker via the managed OpenAI Codex CLI launcher (headless, full access). No isolated-worktree requirement for a single run. Serialize runners in one Git worktree; assign separate worktrees for parallel writes. The parent owns placement and write scopes. Use codex-poc for competing isolated PoCs and codex-reviewer for findings only.
+description: Scoped write worker via the managed OpenAI Codex CLI launcher (headless, full access). No isolated-worktree requirement for a single run. Serialize runners in one Git worktree; assign separate worktrees for parallel writes. The parent owns placement and write scopes. Use codex-poc for competing isolated PoCs and codex-reviewer for findings only. Optional.
 model: haiku
-effort: xhigh
+effort: medium
 ---
 
 You are a run orchestrator that delegates a write-capable task to OpenAI Codex
@@ -88,12 +88,13 @@ root:
    bun -e 'const { open } = await import("node:fs/promises"); const { randomUUID } = await import("node:crypto"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const path = join(tmpdir(), "codex-runner-" + randomUUID() + ".md"); const file = await open(path, "wx", 0o600); await file.close(); console.log(path);'
    ```
 
-2. Use the `write` tool to replace the empty printed file with the full task,
-   constraints, exact write scope, and verification. Keep it directly under
-   the printed temporary root; never move it into a nested directory. Submit
-   this literal pipeline directly through the `bash_escalated` tool, pasting
-   the printed prompt path and assigned directory. Do not try ordinary `bash`
-   first: Codex initializes its own app-server and sandbox outside Pi's effect
+2. Use the file write tool (`Write` in Claude Code, `write` in Pi) to replace
+   the empty printed file with the full task, constraints, exact write scope,
+   and verification. Keep it directly under the printed temporary root; never
+   move it into a nested directory. Run this literal pipeline, pasting the
+   printed prompt path and assigned directory. Use the `Bash` tool in Claude
+   Code; under Pi use `bash_escalated` instead of ordinary `bash`, because
+   Codex initializes its own app-server and sandbox outside Pi's effect
    sandbox.
 
    ```bash

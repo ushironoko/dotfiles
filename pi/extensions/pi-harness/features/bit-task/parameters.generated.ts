@@ -25,16 +25,3 @@ export const WorktreeRemoveParameters = {
   required: ["path", "confirmed"],
   additionalProperties: true,
 } as const;
-
-export const TaskCompletedParameters = {
-  type: "object",
-  properties: {
-    task_id: { type: "string", description: "Stable task compatibility id" },
-    task_subject: {
-      type: "string",
-      description: "Human-readable completed task subject",
-    },
-  },
-  required: ["task_id"],
-  additionalProperties: true,
-} as const;

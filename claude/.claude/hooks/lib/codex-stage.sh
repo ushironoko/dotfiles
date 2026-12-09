@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # codex-stage.sh — single safety/permission boundary for delegating work to OpenAI Codex CLI.
 #
-# Used by the codex-reviewer / codex-poc agents and by ultracode Workflow stages.
+# Used by the codex-reviewer / codex-poc / codex-runner agents.
 # Centralizes the invariants every codex call must honor, so agents and workflow
 # scripts never re-derive flags:
 #   - never passes -m / --model (model comes from ~/.codex/config.toml)

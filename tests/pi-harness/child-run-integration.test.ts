@@ -1424,7 +1424,6 @@ describe("child-run subagent integration", () => {
         stages: [
           {
             mode: "fanout",
-            codexSkip: true,
             tasks: Array.from({ length: 2 }, (_, index) => ({
               agentType: "worker",
               task: `workflow-${index}`,
@@ -1497,7 +1496,6 @@ describe("child-run subagent integration", () => {
         stages: [
           {
             mode: "fanout",
-            codexSkip: true,
             tasks: [
               {
                 agentType: "worker",

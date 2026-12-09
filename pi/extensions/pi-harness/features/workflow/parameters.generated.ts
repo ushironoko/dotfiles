@@ -11,11 +11,6 @@ export const WorkflowParameters = {
         properties: {
           name: { type: "string", description: "Stage label for the report" },
           mode: { anyOf: [{ const: "fanout" }, { const: "single" }] },
-          codexSkip: {
-            type: "boolean",
-            description:
-              "Explicit user opt-out from the codex mandate for this fan-out stage",
-          },
           tasks: {
             type: "array",
             items: {
@@ -24,7 +19,7 @@ export const WorkflowParameters = {
                 agentType: {
                   type: "string",
                   description:
-                    "Agent to run; fan-out tasks default to codex-reviewer (codex mandate)",
+                    "Agent to run (e.g. a subagent definition name, or codex-reviewer / codex-runner / codex-poc)",
                 },
                 task: {
                   type: "string",
@@ -51,7 +46,7 @@ export const WorkflowParameters = {
                     "Paths this task may write; required and pairwise disjoint for parallel codex-runner tasks",
                 },
               },
-              required: ["task"],
+              required: ["agentType", "task"],
               additionalProperties: true,
             },
             maxItems: 64,

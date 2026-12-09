@@ -1,10 +1,6 @@
 /**
- * Pure validation and normalization for workflow plans (ultracode-equivalent
- * orchestration). The engine enforces the multi-model ground rules in code —
- * the codex_stage_guard hook is advisory only; this module is authoritative:
+ * Pure validation and normalization for workflow plans:
  *
- * - codex mandate: a fan-out stage without codexSkip must keep a codex-family
- *   baseline (Claude tasks are optional +α additions).
  * - codex-poc must run inside an isolated worktree (codex-stage.sh refuses
  *   non-worktree targets with exit 14).
  * - parallel codex-runner tasks must declare disjoint writeScopes — the
@@ -13,13 +9,6 @@
 import { isAbsolute } from "node:path";
 import { MAX_CHILD_RUNS_PER_INVOCATION } from "../child-runs/limits";
 
-export const CODEX_AGENT_TYPES = [
-  "codex-reviewer",
-  "codex-runner",
-  "codex-poc",
-] as const;
-
-export const DEFAULT_FANOUT_AGENT_TYPE = "codex-reviewer";
 export const MAX_WORKFLOW_STAGES = 8;
 export const MAX_STAGE_TASKS = MAX_CHILD_RUNS_PER_INVOCATION;
 export const MAX_WORKFLOW_TASKS = MAX_CHILD_RUNS_PER_INVOCATION;
@@ -36,7 +25,6 @@ export interface WorkflowTaskPlan {
 export interface WorkflowStagePlan {
   name?: string;
   mode: "fanout" | "single";
-  codexSkip: boolean;
   tasks: WorkflowTaskPlan[];
 }
 
@@ -99,19 +87,12 @@ const isNonEmptyStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.every((entry) => typeof entry === "string" && entry.trim() !== "");
 
-const isCodexAgentType = (agentType: string): boolean =>
-  (CODEX_AGENT_TYPES as readonly string[]).includes(agentType);
-
 interface TaskValidation {
   task?: WorkflowTaskPlan;
   errors: string[];
 }
 
-const validateTask = (
-  value: unknown,
-  label: string,
-  isFanout: boolean,
-): TaskValidation => {
+const validateTask = (value: unknown, label: string): TaskValidation => {
   const errors: string[] = [];
   if (!isRecord(value)) {
     return { errors: [`${label}: must be an object`] };
@@ -125,14 +106,7 @@ const validateTask = (
   }
 
   let agentType: string | undefined;
-  if (value.agentType === undefined) {
-    // The default roster is codex; the read-only reviewer is the safe default.
-    if (isFanout) agentType = DEFAULT_FANOUT_AGENT_TYPE;
-    else errors.push(`${label}.agentType: required for single stages`);
-  } else if (
-    typeof value.agentType !== "string" ||
-    value.agentType.trim() === ""
-  ) {
+  if (typeof value.agentType !== "string" || value.agentType.trim() === "") {
     errors.push(`${label}.agentType: must be a non-empty string`);
   } else {
     ({ agentType } = value);
@@ -314,7 +288,6 @@ export const validateWorkflowPlan = (
       }
     }
 
-    const codexSkip = stageValue.codexSkip === true;
     const rawTasks = stageValue.tasks;
     if (!Array.isArray(rawTasks) || rawTasks.length === 0) {
       errors.push(`${label}.tasks: must contain at least 1 task`);
@@ -336,33 +309,18 @@ export const validateWorkflowPlan = (
     const tasks: WorkflowTaskPlan[] = [];
     let taskErrors = false;
     rawTasks.forEach((taskValue, taskIndex) => {
-      const validated = validateTask(
-        taskValue,
-        `${label}.tasks[${taskIndex}]`,
-        mode === "fanout",
-      );
+      const validated = validateTask(taskValue, `${label}.tasks[${taskIndex}]`);
       errors.push(...validated.errors);
       if (validated.task === undefined) taskErrors = true;
       else tasks.push(validated.task);
     });
     if (taskErrors) return;
 
-    if (
-      mode === "fanout" &&
-      !codexSkip &&
-      !tasks.some((task) => isCodexAgentType(task.agentType))
-    ) {
-      errors.push(
-        `${label}: fan-out stage has no codex-family task (${CODEX_AGENT_TYPES.join("/")}); Claude tasks are +α only — set codexSkip: true only when the user explicitly opted out`,
-      );
-    }
-
     validateRunnerScopes(tasks, label, errors);
 
     stages.push({
       ...(name === undefined ? {} : { name }),
       mode,
-      codexSkip,
       tasks,
     });
   });
