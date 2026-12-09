@@ -26,7 +26,6 @@ const EXPECTED_TOOLS = [
   "workflow",
   "worktree_create",
   "worktree_remove",
-  "task_completed",
   "AskUserQuestion",
   "web_search",
   "web_fetch",

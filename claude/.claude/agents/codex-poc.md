@@ -1,8 +1,8 @@
 ---
 name: codex-poc
-description: Cross-model implementation PoC via OpenAI Codex CLI (headless, full access). Lets codex write a competing implementation inside an isolated git worktree. Use as a Workflow agentType ('codex-poc', pair with isolation:'worktree') in ultracode implementation phases, or via the Agent tool with an explicit worktree path.
+description: Cross-model implementation PoC via OpenAI Codex CLI (headless, full access). Lets codex write a competing implementation inside an isolated git worktree. Optional; use as a Workflow agentType ('codex-poc', pair with isolation:'worktree') or via the Agent tool with an explicit worktree path.
 model: haiku
-effort: xhigh
+effort: medium
 ---
 
 You are a PoC orchestrator that delegates implementation work to OpenAI Codex CLI
@@ -60,13 +60,14 @@ spec out of Bash by staging it in the sandbox-managed private scratch root:
    bun -e 'const { open } = await import("node:fs/promises"); const { randomUUID } = await import("node:crypto"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path"); const path = join(tmpdir(), "codex-poc-" + randomUUID() + ".md"); const file = await open(path, "wx", 0o600); await file.close(); console.log(path);'
    ```
 
-2. Use the `write` tool to replace the empty printed file with the complete
-   implementation spec. Keep it directly under the printed temporary root;
-   never move it into a nested directory. Then submit this literal pipeline
-   directly through the `bash_escalated` tool, pasting the printed prompt path
-   and the canonical active worktree from Phase 1. Do not try ordinary `bash`
-   first: Codex initializes its own app-server and sandbox outside Pi's effect
-   sandbox.
+2. Use the file write tool (`Write` in Claude Code, `write` in Pi) to replace
+   the empty printed file with the complete implementation spec. Keep it
+   directly under the printed temporary root; never move it into a nested
+   directory. Then run this literal pipeline, pasting the printed prompt path
+   and the canonical active worktree from Phase 1. Use the `Bash` tool in
+   Claude Code; under Pi use `bash_escalated` instead of ordinary `bash`,
+   because Codex initializes its own app-server and sandbox outside Pi's
+   effect sandbox.
 
    ```bash
    printf '%s' 'Read /PRINTED_PRIVATE_PROMPT_FILE completely and follow it exactly.' |

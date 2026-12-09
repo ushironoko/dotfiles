@@ -11,8 +11,6 @@ const codexHookFiles = [
   "pre_tool_use/bit_command_policy.sh",
   "pre_tool_use/npm_script_preference.sh",
   "stop/asuku_notification.sh",
-  "task_completed/bit_issue_update.sh",
-  "user_prompt_submit/ultracode_context.sh",
   "worktree/create.sh",
   "worktree/remove.sh",
 ] as const;
@@ -26,7 +24,6 @@ const sharedAgentSkills = [
   "output-learn",
   "restoring-session",
   "smart-compact",
-  "start-work",
   "write-session",
 ] as const;
 
@@ -37,7 +34,6 @@ const sharedAgentSkills = [
 const piForkedSkills = [
   "restoring-session",
   "smart-compact",
-  "start-work",
   "write-session",
 ] as const;
 

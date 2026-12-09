@@ -1,57 +1,65 @@
 ---
 name: write-session
-description: "Save actual task progress, ownership changes, decisions, blockers and verification evidence to existing bit issues. Use before compaction, on pause, after meaningful state changes or when asked to checkpoint. No plan document or parent issue is required."
+description: "Save a handoff snapshot of the current work to the branch's bit issue anchor so a later session can resume it. Use before compaction, when pausing, before handing work to another session or machine, or when asked to checkpoint."
 ---
 
-# Save current state
+# Save a handoff snapshot
 
-Checkpoint what happened and what is currently true. Do not write a plan file, locate one, copy one into an issue, or maintain a second description of future work. Do not create a planning parent or require an approval ceremony to save progress.
+A handoff anchor is one open local bit issue per branch. Its comments are snapshots that let the next session resume without the conversation. `restoring-session` reads them back.
 
-`start-work` declares the current scope. This skill saves changes to that state. `restoring-session` reads it back. Keep the record shorter than the work it supports.
-
-## Locate existing tasks
+## Find or create the anchor
 
 ```bash
 git branch --show-current
-bit issue list --open --all
+bit issue list --open --label handoff
 ```
 
-Find relevant `[task:<branch>#<seq>:<task_id>]` issues from the current branch and worktree; legacy `[task:<branch>:<task_id>]` titles are supported too. Retain each immutable bit issue id. Tasks can stand alone. Read their bodies and latest comments. If an older task lacks Session Info, follow its explicit parent relation or `parent:` field only to recover relevant branch/worktree metadata. Match titles and recorded worktree/parent metadata, not only labels: older children may lack a session label. Do not discard them because the labelled set is nonempty. A legacy parent is not required and does not need updating.
+The anchor's title is `[handoff:<branch>] <subject>`. Issues live in the repository's shared Git directory, so every worktree of the repository sees the same anchors.
 
-Native task UI is optional; match it only when an existing mapping is unambiguous. Do not recreate tasks, renumber issues or relink native ids merely to checkpoint. In Codex keep its compatibility id rather than inventing a Claude event. If no issues exist, report that there is nothing to checkpoint. Use `start-work` only when actual implementation needs a new ownership record. If bit is unavailable, report the persistence gap without claiming a save.
+If there is no anchor for the branch, create one:
 
-## Save only the delta
+```bash
+bit issue create \
+  --title "[handoff:<branch>] <subject>" \
+  --label handoff \
+  --body "$(cat <<'BODY'
+- branch: <branch>
+- worktree: <absolute path of the checkout doing the work>
+- goal: <one sentence describing the observable result>
+BODY
+)"
+```
 
-Compare the recorded state with the current diff, task status and verified results:
+Update the body only when the worktree or goal changes.
 
-- Update Target Files only when ownership changes. Check all open ownership, including children, before the update. Read the issue immediately before a body update and preserve unrelated or concurrent fields. Immediately after recording added scope, recheck `bit issue list --open --all` and resolve overlap before editing.
-- Add `Progress:` for meaningful work not already recorded.
-- Add `Decision:` for a non-obvious choice and its reason. Reference evidence rather than copying it.
-- Add `Blocker:` for an active obstacle and `Resolved:` when it clears.
-- Use `Snapshot <UTC timestamp>:` on the task only when a compact resume point adds information: current state, what is verified, active child ownership, and the first practical resume action.
+## Write the snapshot
 
-One relevant task is enough for a session-wide decision; reference it from other tasks only if needed. Do not duplicate the same note in every issue. Do not create a snapshot because a timer expired. If nothing changed, write nothing.
+Add one comment, and only when something changed since the last snapshot:
 
-Newly discovered scope belongs in the existing ownership record, not an upfront phase breakdown. Adding a separately owned task is `start-work` work, not a reason to create a plan document.
+```bash
+bit issue comment add <id> --body "$(cat <<'BODY'
+Snapshot <UTC timestamp>
+- state: <what is done and what is in progress, including uncommitted work>
+- verified: <check that ran and its result, at which revision>
+- decisions: <non-obvious choices and why>
+- blockers: <open obstacles, or none>
+- next: <the first concrete action on resume>
+BODY
+)"
+```
 
-## Completion
+Write what the next session cannot recover from Git alone. Reference files, commands and revisions instead of pasting diffs or logs. A claim of "passing" needs the check and revision it came from.
 
-Verify successful work and record actual checks, results and revision or a safe evidence reference before closing. Close the immutable bit issue id through the local CLI and reread it to verify the closed state. Never infer completion from a zero exit status or a stopped child, and never mark pending work complete to make a checkpoint look clean.
+## Close the anchor
 
-Do not trigger TaskCompleted merely to close a bit-only task. If no completion hook was launched, use direct exact-id closure. If a legacy hook already started, establish that execution finished, reread the exact issue, and close only if it remains open. If execution status is unknown, leave it open and report pending completion; do not race manual fallback. Any optional adapter must select the retained immutable id from the correct repository/branch with no other match. Its exit code alone never verifies state.
+Close it when the branch's work is merged or the user says it is finished. Write a final snapshot first, then `bit issue close <id>`.
 
-A standalone task is not an orphan merely because it has no parent. Existing legacy parents and old planning documents remain untouched unless explicitly owned by the current task.
+## Boundaries
 
-## Durable knowledge is separate
+- Use only local `bit issue` operations. Never run `claim`, `unclaim`, `claims`, `watch`, `import`, `sync`, `bit pr import`, `bit relay` or `bit clone relay+*`; they can send issue data off the machine.
+- Do not store secrets, tokens, raw transcripts or full diffs. Use neutral wording instead of private repository, organization or client names.
+- Saving a snapshot does not authorize a commit, push, PR or worktree removal. Leave uncommitted work in place.
+- If `bit issue` prints `git: 'issue' is not a git command`, it ran inside a sandbox that blocks its store. Rerun it outside the sandbox.
+- Lasting lessons belong in the host's memory, not in the anchor.
 
-At every checkpoint, evaluate verified lasting facts, constraints, user feedback and stable references for the host's existing durable-memory mechanism when available. A no-op is valid; do not add another store. Progress, task ids, scope and temporary blockers stay in issues. Do not copy transcripts or introduce direct notes commands as a fallback.
-
-## Guardrails and report
-
-Use only local issue operations. Never run relay-backed claim/unclaim/claims/watch/import, PR import, relay serve/sync or relay clones. Do not store secrets, raw transcripts or full diffs. Do not write private repository, company/organization/team/client names, private project identifiers, internal-tool names or infrastructure identifiers into checkpoints or durable instructions. Use neutral aliases and safe evidence references, even when the identifiers relate to this task.
-
-Saving state does not authorize a commit, push, PR, worktree removal or live deployment. Preserve uncommitted work on pause. Never edit Session Info to conceal a branch/worktree mismatch; verify which task owns the work first.
-
-For concurrent edits, reread, merge only the intended delta and retry once. Report unresolved conflicts. Ask only when scope, authorization or session identity cannot be determined from evidence.
-
-Report the changed issue ids and the evidence saved, or a one-line no-op. Do not require confirmation for routine local progress persistence. See [examples](references/examples.md).
+See [examples](references/examples.md).

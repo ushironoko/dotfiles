@@ -1,7 +1,6 @@
 /**
- * workflow feature — ultracode-equivalent orchestration with the multi-model
- * ground rules enforced by the engine, not by prompts (plan.ts is the
- * authoritative validator; codex_stage_guard stays advisory):
+ * workflow feature — staged multi-agent orchestration with engine-enforced
+ * ground rules (plan.ts is the authoritative validator):
  *
  * - Stages run sequentially; fan-out tasks run with a bounded worker pool.
  * - A failing task degrades the stage instead of aborting the workflow
@@ -411,7 +410,7 @@ const setupWorkflow = (
     name: "workflow",
     label: "Workflow",
     description:
-      'Start a staged multi-agent workflow (ultracode-equivalent) in the background and return an invocation ID immediately; completion is delivered to the parent automatically. Fan-out stages default to the codex agent family; the engine enforces codex-poc worktree isolation and disjoint codex-runner writeScopes, and never merges or removes created worktrees. A task may reference prior stages with the reserved placeholder {previous}: at run time it expands to a digest of every already-completed stage in declaration order (including failures and any worktree paths), so e.g. a later review stage can read the paths a prior implement stage created. {previous} is a reserved token (no literal escape); tasks in the first stage expand it to "(no prior stages)".',
+      'Start a staged multi-agent workflow in the background and return an invocation ID immediately; completion is delivered to the parent automatically. Each task names its agentType (any available agent, including codex-reviewer / codex-runner / codex-poc); the engine enforces codex-poc worktree isolation and disjoint codex-runner writeScopes, and never merges or removes created worktrees. A task may reference prior stages with the reserved placeholder {previous}: at run time it expands to a digest of every already-completed stage in declaration order (including failures and any worktree paths), so e.g. a later review stage can read the paths a prior implement stage created. {previous} is a reserved token (no literal escape); tasks in the first stage expand it to "(no prior stages)".',
     parameters: WorkflowParameters,
     async execute(
       toolCallId: string,

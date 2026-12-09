@@ -59,24 +59,6 @@ export const mapToolCall = (
         },
       };
     }
-    case "workflow": {
-      // pi-harness registers its orchestration tool as lowercase "workflow";
-      // Claude-side hooks (codex_stage_guard) match on "Workflow" and grep a
-      // `script` string for codex markers, so the structured plan is
-      // serialized into one. The guard is advisory; the workflow validator
-      // (features/workflow/plan.ts) stays authoritative. A codexSkip opt-out
-      // is surfaced as the literal "codex-skip" marker the guard understands.
-      const script = JSON.stringify(input);
-      return {
-        toolName: "Workflow",
-        toolInput: {
-          ...input,
-          script: /"codexSkip"\s*:\s*true/.test(script)
-            ? `${script} // codex-skip`
-            : script,
-        },
-      };
-    }
     case "read": {
       return {
         toolName: "Read",

@@ -699,7 +699,12 @@ describe("schema contract: pi validator accepts/rejects (real path)", () => {
     ).not.toThrow();
     expect(() =>
       validate("workflow", {
-        stages: [{ mode: "fanout", tasks: [{ task: "t", extra: true }] }],
+        stages: [
+          {
+            mode: "fanout",
+            tasks: [{ agentType: "a", task: "t", extra: true }],
+          },
+        ],
       }),
     ).not.toThrow();
   });
@@ -737,7 +742,10 @@ describe("schema contract: pi validator accepts/rejects (real path)", () => {
   });
 
   test("accepts 30+ stage tasks and enforces the enlarged maxItems bound", () => {
-    const largeFanout = Array.from({ length: 33 }, () => ({ task: "t" }));
+    const largeFanout = Array.from({ length: 33 }, () => ({
+      agentType: "a",
+      task: "t",
+    }));
     expect(() =>
       validate("workflow", {
         stages: [{ mode: "fanout", tasks: largeFanout }],
@@ -745,6 +753,7 @@ describe("schema contract: pi validator accepts/rejects (real path)", () => {
     ).not.toThrow();
 
     const tooMany = Array.from({ length: MAX_STAGE_TASKS + 1 }, () => ({
+      agentType: "a",
       task: "t",
     }));
     expect(() =>

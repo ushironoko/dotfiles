@@ -26,20 +26,12 @@ deployment with `bun run src/index.ts install -d` before applying it.
 | `PreToolUse`        | Native `PreToolUse` adapters                                |
 | `PermissionRequest` | Native `PermissionRequest` adapter                          |
 | `PostToolUse`       | No automatic per-edit quality commands                      |
-| `UserPromptSubmit`  | Native hook with Codex-native ultracode context             |
 | `Stop`              | Native notification hook                                    |
 | `Notification`      | TUI notifications plus the `Stop` notification adapter      |
-| `TaskCompleted`     | Explicit task-complete command after parent verification    |
 | `WorktreeCreate`    | Native App worktree, or explicit create-and-reopen adapter  |
 | `WorktreeRemove`    | Native cleanup, or confirmed clean managed-worktree adapter |
 
-The Codex-native ultracode hook ignores prompts when
-`PI_CODING_AGENT=true`. pi sets that marker on its subprocesses and handles the
-prompt through pi-harness, preventing a delegated Codex CLI from starting a
-second orchestration layer. Direct Codex CLI sessions still receive the native
-ultracode context.
-
-Codex 0.144.1 does not provide the last four Claude event names, asynchronous
+Codex 0.144.1 does not provide the last three Claude event names, asynchronous
 command handlers, or command-rendered status lines. The compatibility layer
 preserves their outcomes without registering unsupported handlers. The TUI
 status line therefore uses built-in Codex items.
@@ -50,9 +42,9 @@ checks, parser-aware lint and compiler explicitly. The shared `engineering`
 skill supplies task-specific methods adapted from pstack without another CLI,
 model router or task store. See [the audit](../pi/PSTACK_AUDIT.md).
 
-`SubagentStop` is not used for task closure because the event does not prove
-successful completion. Permission, bit-command and worktree protections are
-unchanged.
+Bit issues serve only as handoff anchors (`write-session` /
+`restoring-session`). The `bit_command_policy.sh` hook and `harness.rules` keep
+relay, import and clone operations blocked so issue data stays local.
 
 The explicit worktree adapter cannot move an already-running CLI/local session
 into the returned path. Continue in a native Codex Worktree task or reopen that

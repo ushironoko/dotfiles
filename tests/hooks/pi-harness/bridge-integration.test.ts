@@ -128,43 +128,34 @@ describe("pi-harness hook bridge", () => {
     expect(nonInteractive?.reason).toBe("confirm hook action");
   });
 
-  test("injects ultracode context only for matching prompts", async () => {
-    const directory = await makeTempDirectory("pi-hook-ultracode", [
-      "bin",
-      "tmp",
-    ]);
-    const stubBin = join(directory, "bin");
+  test("injects hook additionalContext only when the hook emits it", async () => {
+    const directory = await makeTempDirectory("pi-hook-context", ["bin"]);
+    const script = join(directory, "bin", "context.sh");
     await fs.writeFile(
-      join(stubBin, "codex"),
-      "#!/usr/bin/env bash\nexit 0\n",
-      {
-        mode: 0o755,
-      },
+      script,
+      [
+        "#!/usr/bin/env bash",
+        'if grep -q "inject-me" ; then',
+        `  printf '%s' '{"hookSpecificOutput":{"additionalContext":"extra context"}}'`,
+        "else",
+        "  printf '%s' '{}'",
+        "fi",
+      ].join("\n"),
+      { mode: 0o755 },
     );
 
     const pi = createFakePi({ cwd: directory });
     setupHookBridge(pi, makeConfig(directory), {
       cwd: directory,
-      env: {
-        HOME: directory,
-        PATH: `${stubBin}:${process.env.PATH ?? ""}`,
-        TMPDIR: join(directory, "tmp"),
-      },
-      registry: [
-        makeSpec(
-          "ultracode-codex-context",
-          "before_agent_start",
-          join(HOOKS, "user_prompt_submit/ultracode_codex_context.sh"),
-        ),
-      ],
+      registry: [makeSpec("context", "before_agent_start", script)],
     });
 
     const injection = await pi.emitBeforeAgentStart({
       type: "before_agent_start",
-      prompt: "please run ultracode on this",
+      prompt: "please inject-me",
     });
     expect(injection?.message?.customType).toBe("pi-harness-hook-bridge");
-    expect(injection?.message?.content.length).toBeGreaterThan(0);
+    expect(injection?.message?.content).toBe("extra context");
     expect(injection?.message?.display).toBe(false);
 
     const ignored = await pi.emitBeforeAgentStart({

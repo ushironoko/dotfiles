@@ -72,68 +72,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Workflow",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/pre_tool_use/codex_stage_guard.sh",
-            "timeout": 10
-          }
-        ]
-      },
-      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
             "command": "~/.claude/hooks/pre_tool_use/npm_script_preference.sh",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "TaskCompleted": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/task-completed/bit-issue-update.sh",
-            "timeout": 30,
-            "async": true
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "matcher": ".*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/user_prompt_submit/ultracode_codex_context.sh",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "WorktreeCreate": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/worktree/create.sh",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "WorktreeRemove": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/worktree/remove.sh",
-            "timeout": 15
           }
         ]
       }
@@ -193,6 +137,9 @@
     "claude-haiku-5-5": {
       "autoCompactWindow": 1000000
     }
+  },
+  "worktree": {
+    "baseRef": "head"
   },
   "plansDirectory": "./plans",
   "tui": "fullscreen",

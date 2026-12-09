@@ -1,27 +1,17 @@
 # Restoration examples
 
-## Standalone task after restart
+## Resume after compaction
 
-The current branch has open `[task:fix/parser-input#1:7] Reject invalid parser input`. Its body records the worktree and Target Files; comments contain a passing regression command and an unchecked adapter boundary.
+`[handoff:fix/parser-input] Reject invalid parser input` is open. Its latest snapshot says the parser test passed at `a1b2c3d` and the CLI adapter is unchecked. `git status` shows the same two modified files. Rerun `bun test tests/parser.test.ts`, report the status, then check the adapter.
 
-Read the issue and comments and inspect the recorded worktree and diff. Missing `parent:` is normal. Keep the immutable issue id and existing compatibility id `7`. Continue from the bit record; do not create a native task, rename the issue, create a parent or write a plan file. If another open issue uses a native task's new numeric id, that collision cannot redirect exact-issue closure.
+## Snapshot and checkout disagree
 
-Codex retains its stable compatibility id instead of renaming it to a transient agent id.
+The snapshot lists uncommitted changes, but `git status` is clean and a new commit exists. Report the difference and inspect the commit before continuing. Do not rewrite the snapshot to hide it.
 
-## Legacy parent-linked task
+## Missing worktree
 
-An older task has `parent: #12` and lacks Session Info. Read parent `#12` for the worktree and branch metadata. Restore task identity using the host's rules, verify the actual files and continue. A missing Plan section does not block restoration, and the old document is not regenerated.
+The anchor names a worktree path that no longer exists. Report it, list `git worktree list`, and ask where to continue only if the branch is not checked out anywhere.
 
-Tasks can have different sequence numbers from their parent. Select them by branch, worktree and explicit links, not by assuming all issues share one sequence.
+## No anchor
 
-## Closed work only
-
-No open task matches. Read a bounded recent set of closed tasks for this branch and report what finished. Do not resurrect tasks, search the newest planning file or turn a legacy open parent into invented pending work.
-
-## Repeated restoration
-
-The bit issue and compatibility id already exist. Reuse them even if the native task list is empty. An existing native task can be shown when its mapping is unique, but restoration never requires creating, renumbering or relinking it.
-
-## Ambiguous identity
-
-The issue points to a worktree that no longer exists. Report the mismatch and inspect local Git/worktree evidence. Do not silently create or switch workspaces, change Session Info or remove files. Ask only if the correct ownership cannot be established safely.
+The branch has no `[handoff:...]` issue. Say there is nothing to restore and proceed with the user's request.

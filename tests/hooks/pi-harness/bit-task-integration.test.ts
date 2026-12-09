@@ -477,26 +477,4 @@ describe("pi-harness bit-task integration", () => {
     const worktreeStat = await fs.stat(worktreeB);
     expect(worktreeStat.isDirectory()).toBe(true);
   });
-
-  test("closes a matching bit task and verifies that it is no longer open", async () => {
-    const branch = "feature/pi-bit-task";
-    const fixture = await setupRepo(branch);
-    await fs.writeFile(
-      fixture.openIssues,
-      `#42 [open] [task:${branch}#3:task-123] Implement adapter\n`,
-    );
-    const pi = setupTools(fixture);
-
-    const result = await executeTool(
-      getTool(pi.tools, "task_completed"),
-      { task_id: "task-123", task_subject: "Implement adapter" },
-      pi.ctx,
-    );
-    const recorded = await fs.readFile(fixture.calls, "utf8");
-    const remainingOpen = await fs.readFile(fixture.openIssues, "utf8");
-    expect(readTextResult(result)).toContain("completed and verified");
-    expect(recorded).toContain("issue comment add 42");
-    expect(recorded).toContain("issue close 42");
-    expect(remainingOpen).not.toContain(`[task:${branch}#3:task-123]`);
-  });
 });

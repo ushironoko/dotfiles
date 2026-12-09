@@ -660,7 +660,6 @@ describe("pi-harness workflow", () => {
         stages: [
           {
             mode: "fanout",
-            codexSkip: true,
             tasks: Array.from({ length: 64 }, (_, index) => ({
               agentType: longAgentName,
               task: `review ${index + 1}`,
@@ -1174,23 +1173,21 @@ describe("pi-harness workflow", () => {
     expect(records).toHaveLength(0);
   });
 
-  test("fills the default codex reviewer agentType for fan-out tasks", async () => {
+  test("rejects a task without agentType", async () => {
     const home = await makeTempDirectory("pi-workflow-default");
     await writeAgents(home, ["codex-reviewer"]);
-    const { records, spawnFn } = makeSpawnFn(() => ({ text: "defaulted" }));
+    const { records, spawnFn } = makeSpawnFn(() => ({ text: "unused" }));
     const pi = createFakePi({ cwd: home });
     setupWorkflow(pi, makeConfig(home), { spawnFn });
 
-    const result = await executeTool(
-      findWorkflowTool(pi.tools),
-      { stages: [{ mode: "fanout", tasks: [{ task: "just review" }] }] },
-      pi.ctx,
-    );
-
-    const { details } = getResult(result);
-    expect(records).toHaveLength(1);
-    const [report] = getStageTaskReports(details, 0);
-    expect(report?.agentType).toBe("codex-reviewer");
+    await expect(
+      executeTool(
+        findWorkflowTool(pi.tools),
+        { stages: [{ mode: "fanout", tasks: [{ task: "just review" }] }] },
+        pi.ctx,
+      ),
+    ).rejects.toThrow(/agentType/);
+    expect(records).toHaveLength(0);
   });
 
   test("runs stages sequentially", async () => {

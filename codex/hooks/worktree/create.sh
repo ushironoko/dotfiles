@@ -67,8 +67,8 @@ fi
 
 if command -v gwq >/dev/null 2>&1; then
   GWQ=$(command -v gwq)
-elif [ -x "$HOME/.local/share/mise/installs/github-d-kuro-gwq/0.0.17/gwq" ]; then
-  GWQ="$HOME/.local/share/mise/installs/github-d-kuro-gwq/0.0.17/gwq"
+elif command -v mise >/dev/null 2>&1 && GWQ=$(mise which gwq 2>/dev/null) && [ -x "$GWQ" ]; then
+  :
 else
   fail 'gwq not found'
 fi

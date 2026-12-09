@@ -30,11 +30,11 @@ Drive each alternative on the matching surface. Record what happened and what ch
 
 ## Long or multi-phase work
 
-Start with a directly verifiable unit and the riskiest unknown. Declare current write ownership and the relevant acceptance check in its existing task issue. Add scope as it is discovered. Record actual decisions and results there: hypothesis, change, evidence, keep/revert. Do not write a separate plan, planning parent, mandatory upfront breakdown or second audit store. An explicit user request for a design document is a different deliverable.
+Start with a directly verifiable unit and the riskiest unknown, and name the acceptance check for it. Add scope as it is discovered. When the work spans sessions, keep its decisions and results in the handoff anchor (`write-session`): hypothesis, change, evidence, keep/revert. An explicit user request for a design document is a different deliverable.
 
 On a failed gate, distinguish a regression at the current revision from a pre-existing failure. Never weaken the gate to make the implementation pass. Stop a losing approach, test its premise and change direction instead of stacking patches.
 
-On pickup, read the prior checkpoint and inspect the actual branch/worktree/diff. Reuse recorded artifacts, but verify consequential claims against the current state. On pause, record pending work, active child ownership, evidence paths and the first resume action. Preserve uncommitted work; commits and worktree removal still require authorization.
+On pickup, read the prior checkpoint and inspect the actual branch/worktree/diff. Reuse recorded artifacts, but verify consequential claims against the current state. On pause, record pending work, running child agents, evidence paths and the first resume action. Preserve uncommitted work; commits and worktree removal still require authorization.
 
 ## Skill authoring and repeated mistakes
 

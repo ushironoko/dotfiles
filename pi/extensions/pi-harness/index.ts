@@ -20,7 +20,6 @@ import setupAsukuNotify from "./features/asuku-notify/index";
 import setupAskUserQuestion from "./features/ask-user-question/index";
 import setupBtw from "./features/btw/index";
 import setupChildRuns from "./features/child-runs/index";
-import setupUltracodeSettings from "./features/ultracode-settings/index";
 import setupTrustPromptFeature from "./features/trust-prompt/index";
 
 interface SetupHarnessOptions extends PermissionBlockerOptions {
@@ -42,9 +41,6 @@ const setupHarness = (
   } = options;
   const confirm = setupAsuku(pi, config);
   if (!config.isChild) setupTrustPrompt(pi, config);
-  if (!config.isChild && config.features["hook-bridge"]) {
-    setupUltracodeSettings(pi, config.paths.localConfigFile);
-  }
   const blockToolCall = createPermissionBlocker(config.isChild, blockerOptions);
   const bashSandbox = createBashSandbox(pi, config);
 

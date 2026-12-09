@@ -19,7 +19,7 @@ child-process behavior): `tests/fixtures/pi-harness/raw/`.
 | `pi/extensions/codex-web`           | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink                    |
 | `pi/themes/transparent-dark.json`   | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink                         |
 | `claude/.claude/skills`             | `~/.agents/skills`                         | existing shared mapping                       |
-| `pi/skills`                         | `~/.pi/agent/skills`                       | selective symlink (4 forks + 1 pi-only skill) |
+| `pi/skills`                         | `~/.pi/agent/skills`                       | selective symlink (3 forks + 1 pi-only skill) |
 | `claude/.claude/skills/engineering` | `~/.pi/agent/skills/engineering`           | shared skill child link                       |
 | `claude/.claude/skills/rex`         | `~/.pi/agent/skills/rex`                   | shared skill child link                       |
 
@@ -502,21 +502,19 @@ typebox baseline + acceptance/rejection through pi's real `validateToolArguments
 
 ## Claude hook lifecycle mapping
 
-| Claude Code                          | pi-harness                                                                   |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| PreToolUse (Workflow matcher)        | `tool_call` — plan serialized into `script` so codex_stage_guard can grep it |
-| PostToolUse (Write\|Edit\|MultiEdit) | Generic trust-gated bridge support; no default per-edit quality commands     |
-| UserPromptSubmit                     | `before_agent_start` message injection                                       |
-| SessionStart / Stop                  | `session_start` / `agent_settled`                                            |
-| Task tool (subagents)                | `subagent` tool (single / parallel / chain)                                  |
-| Workflow tool (ultracode)            | `workflow` tool (declarative JSON plan)                                      |
-| TaskCompleted                        | `task_completed` tool (bit-task, codex-side hook)                            |
-| WorktreeCreate / WorktreeRemove      | `worktree_create` / `worktree_remove` tools                                  |
-| AskUserQuestion                      | exact-name `AskUserQuestion` compatibility tool                              |
-| PermissionRequest (asuku)            | TUI shows native + asuku; RPC avoids uncancellable duplicate requests        |
-| Notification (asuku)                 | detached `agent_settled`; Codex 5h/7d headers and HTTP 429 join the message  |
-| statusLine                           | statusline feature (Claude-equivalent custom footer)                         |
-| logproxy                             | provider-log feature (opt-in, reduced scope)                                 |
+| Claude Code                          | pi-harness                                                                  |
+| ------------------------------------ | --------------------------------------------------------------------------- |
+| PostToolUse (Write\|Edit\|MultiEdit) | Generic trust-gated bridge support; no default per-edit quality commands    |
+| UserPromptSubmit                     | `before_agent_start` message injection (generic bridge; no default hooks)   |
+| SessionStart / Stop                  | `session_start` / `agent_settled`                                           |
+| Task tool (subagents)                | `subagent` tool (single / parallel / chain)                                 |
+| Workflow tool                        | `workflow` tool (declarative JSON plan)                                     |
+| WorktreeCreate / WorktreeRemove      | `worktree_create` / `worktree_remove` tools                                 |
+| AskUserQuestion                      | exact-name `AskUserQuestion` compatibility tool                             |
+| PermissionRequest (asuku)            | TUI shows native + asuku; RPC avoids uncancellable duplicate requests       |
+| Notification (asuku)                 | detached `agent_settled`; Codex 5h/7d headers and HTTP 429 join the message |
+| statusLine                           | statusline feature (Claude-equivalent custom footer)                        |
+| logproxy                             | provider-log feature (opt-in, reduced scope)                                |
 
 Pi uses a local OS effect sandbox, not Claude's server-side auto mode. There
 are no LSP plugins, and provider-log is a request/status logger (not full
@@ -594,15 +592,13 @@ processes always disable it because they have no user-facing dialog. Call it
 alone and wait for the answer before generating answer-dependent tool calls —
 sequential execution cannot rewrite sibling calls already emitted by a model.
 
-## workflow tool (ultracode equivalent)
+## workflow tool
 
-Declarative JSON plan; the engine enforces the multi-model ground rules in
-code (`features/workflow/plan.ts` is authoritative; the codex_stage_guard
-hook is advisory):
+Declarative JSON plan for staged multi-agent orchestration; the engine
+enforces the ground rules below in code (`features/workflow/plan.ts` is
+authoritative). Every task names its `agentType`; `codex-reviewer`,
+`codex-runner` and `codex-poc` are optional agent types, not a mandate.
 
-- Fan-out stages without `codexSkip: true` must keep a codex-family baseline
-  (`codex-reviewer` / `codex-runner` / `codex-poc`); missing `agentType`
-  defaults to `codex-reviewer`. Claude tasks ride along as +α only.
 - `codex-poc` requires `isolation: "worktree"`; the engine provisions a
   validated linked worktree per task (bit-task creator, S1 postconditions)
   and leaves it in place — no auto merge, no auto remove.
@@ -621,13 +617,14 @@ hook is advisory):
 - A failing task degrades the stage (reported as FAILED) instead of aborting
   the workflow — synthesis/judging stays with the parent agent.
 
-Templates: `pi/skills/start-work/references/multi-model-workflows.md`.
+## Skills (3 forks + 1 pi-only skill + 2 shared skills)
 
-## Skills (4 forks + 1 pi-only skill + 2 shared skills)
-
-`start-work` / `write-session` / `restoring-session` / `smart-compact` are
-forked into `pi/skills/` with pi vocabulary (worktree_create / task_completed /
-subagent / workflow tools instead of Claude hooks and Task tools). The tracked
+`write-session` / `restoring-session` / `smart-compact` are forked into
+`pi/skills/` with pi vocabulary (worktree_create / subagent / workflow tools
+instead of Claude hooks and Task tools). `write-session` and
+`restoring-session` are lightweight bit-issue handoff anchors: one
+`[handoff:<branch>]` issue per branch with snapshot comments, and no
+ownership, overlap or closure ceremony. The tracked
 Pi settings exclude `~/.agents/skills`, leaving shared Claude/Codex skills
 unchanged and outside Pi's discovery. `engineering` and `rex` are linked
 individually from the Claude skill sources without opening the shared directory.
@@ -679,7 +676,6 @@ Host-dependent checks:
 - [x] `bun run check:pi-baseline` passes (local lock/install integrity)
 - [ ] `bun run check:pi-compat` passes on Pi 1.6.0 (global declarations + isolated RPC)
 - [x] pi startup shows no pi-harness load errors
-- [x] An "ultracode" prompt injects the Codex mandate (verified 2026-07-21).
 - [x] Phase 3: subagent tool runs a `~/.claude/agents` definition with
       `PI_HARNESS_CHILD=1` (nonce smoke, 2026-07-11)
 - [x] Phase 4: workflow 2-task fan-out completes with degradation reporting;
@@ -689,9 +685,8 @@ Host-dependent checks:
       model, and remaining-context fields; Git reads remain trust-gated;
       provider-log stays off until opted in, JSONL 0700/0600 when on; asuku
       binary spawn path verified
-- [x] Phase 6: pi-vocabulary `start-work` walks worktree_create → bit issue
-      creation → task_completed close-verified on a real repo (2026-07-11);
-      fork shadows the shared skill on name collision (V7 settled)
+- [x] Phase 6: forked skills shadow the shared skills on name collision
+      (V7 settled)
 - [ ] TUI-only: Claude-equivalent custom footer renders in an interactive pi
       session (`session_start`); resident child browser Down/focus behavior and
       asuku toast visually confirmed after a pi update

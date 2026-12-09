@@ -5,8 +5,8 @@
  * pi/extensions/pi-harness/features/workflow/parameters.generated.ts. See
  * pi/schemas/subagent.ts for the passthrough / optional-outermost conventions.
  *
- * Limit constants and the default fan-out agent come from the workflow plan
- * validator (the single source that also enforces them at runtime).
+ * Limit constants come from the workflow plan validator (the single source
+ * that also enforces them at runtime).
  */
 import {
   array,
@@ -21,7 +21,6 @@ import {
   union,
 } from "@tskm/core";
 import {
-  DEFAULT_FANOUT_AGENT_TYPE,
   MAX_STAGE_TASKS,
   MAX_WORKFLOW_STAGES,
   MAX_WORKFLOW_TASKS,
@@ -31,12 +30,10 @@ const passthrough = { rest: "passthrough" } as const;
 
 const WorkflowTaskParameters = object(
   {
-    agentType: optional(
-      pipe(
-        string(),
-        description(
-          `Agent to run; fan-out tasks default to ${DEFAULT_FANOUT_AGENT_TYPE} (codex mandate)`,
-        ),
+    agentType: pipe(
+      string(),
+      description(
+        "Agent to run (e.g. a subagent definition name, or codex-reviewer / codex-runner / codex-poc)",
       ),
     ),
     task: pipe(string(), description("Task delegated to the agent")),
@@ -78,14 +75,6 @@ const WorkflowStageParameters = object(
   {
     name: optional(pipe(string(), description("Stage label for the report"))),
     mode: union([literal("fanout"), literal("single")]),
-    codexSkip: optional(
-      pipe(
-        boolean(),
-        description(
-          "Explicit user opt-out from the codex mandate for this fan-out stage",
-        ),
-      ),
-    ),
     tasks: pipe(
       array(WorkflowTaskParameters),
       maxLength(MAX_STAGE_TASKS),

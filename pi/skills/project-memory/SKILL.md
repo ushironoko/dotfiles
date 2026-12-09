@@ -6,8 +6,8 @@ description: "Proactively recall or update durable project knowledge through pi-
 # Overview
 
 Project memory preserves small, durable project knowledge across pi sessions.
-It is separate from the temporary plan, task, progress, and blocker state kept
-in bit issues by `start-work`, `write-session`, and `restoring-session`.
+It is separate from the temporary progress and blocker state kept in bit issue
+handoff anchors by `write-session` and `restoring-session`.
 
 Use only the structured `memory_recall` and `memory_update` tools. Never invoke
 `git notes` or `bit notes` directly. The harness derives its own session/writer
@@ -19,7 +19,7 @@ A parent agent must evaluate durable-memory candidates without waiting for the
 user to say "remember this". Evaluate when a verified lasting item emerges and
 again at these boundaries:
 
-- before completing each task;
+- before finishing a piece of work;
 - before creating or materially updating a pull request;
 - during every `write-session` checkpoint and before context compaction;
 - before pausing work or sending the final session-ending response.
@@ -28,7 +28,7 @@ Evaluation is mandatory; writing is not. A no-candidate or already-represented
 result is a correct no-op and should not generate filler memory. When the source,
 scope, and durable value are clear, perform recall-before-put and update without
 asking merely for confirmation. If they are uncertain, verify from trusted
-project/user evidence, leave the item in the bit issue when it is session-only,
+project/user evidence, leave the item in the handoff anchor when it is session-only,
 or ask only when a decision genuinely requires the user.
 
 A child agent never writes. It should return a concise candidate containing a
@@ -45,7 +45,7 @@ Save an item only when all of these are true:
 - It remains useful without the surrounding conversation.
 - It can be stated concisely and given one clear logical path.
 - Its source and current validity are understood. When uncertain, verify first
-  or leave it in the session issue instead.
+  or leave it in the handoff anchor instead.
 
 Do not save transient progress, current task status, speculative ideas,
 short-lived blockers, or information that is already easy to derive from the

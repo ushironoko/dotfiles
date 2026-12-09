@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import {
   interpretPostToolUse,
   interpretPreToolUse,
@@ -299,33 +298,7 @@ describe("interpretUserPromptSubmit", () => {
 });
 
 describe("buildRegistry", () => {
-  test("builds the default hook table from harness paths", () => {
-    const paths = resolvePaths("/tmp/pi-harness-home");
-    const registry = buildRegistry(paths).map((spec) => ({
-      ...spec,
-      matcher: spec.matcher?.toString(),
-    }));
-
-    expect(registry).toEqual([
-      {
-        id: "codex-stage-guard",
-        stage: "tool_call",
-        matcher: "/^Workflow$/",
-        script: join(paths.claudeHooksDir, "pre_tool_use/codex_stage_guard.sh"),
-        timeoutMs: 10_000,
-        maxOutputBytes: 65_536,
-      },
-      {
-        id: "ultracode-codex-context",
-        stage: "before_agent_start",
-        matcher: undefined,
-        script: join(
-          paths.claudeHooksDir,
-          "user_prompt_submit/ultracode_codex_context.sh",
-        ),
-        timeoutMs: 10_000,
-        maxOutputBytes: 65_536,
-      },
-    ]);
+  test("registers no default hooks", () => {
+    expect(buildRegistry(resolvePaths("/tmp/pi-harness-home"))).toEqual([]);
   });
 });
