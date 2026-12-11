@@ -12,8 +12,7 @@ import type { TSchema } from "typebox";
  * These are intentionally NOT imported from @earendil-works/pi-coding-agent at
  * runtime: features depend on this narrow seam so tests can substitute an
  * in-memory fake (tests/pi-harness/fake-pi.ts) and pi API churn stays
- * localized here. Event shapes were recorded from pi 0.80.6 on 2026-07-10
- * (fixtures: tests/fixtures/pi-harness/raw/).
+ * localized here.
  */
 
 export interface SessionStartEvent {

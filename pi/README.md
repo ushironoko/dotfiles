@@ -5,10 +5,6 @@ Side-by-side port of the Claude Code / Codex harness to
 links only (never replacing `~/.pi/agent`, which stays machine-local:
 auth.json, settings.json, sessions).
 
-Plan and review record: `plans/eventual-questing-deer.md`, bit issue
-`[plan:feat/pi-harness#1]`. Phase 0 measurements (event payloads, billing,
-child-process behavior): `tests/fixtures/pi-harness/raw/`.
-
 ## Layout
 
 | Repo path                           | Deployed to                                | Mechanism                                     |
@@ -635,7 +631,6 @@ does not install a Rex startup hook.
 on-demand references adapted from pstack. It reuses existing lifecycle and
 memory tools rather than adding another orchestrator. Invoke it with
 `/skill:engineering`, or let its description match relevant engineering work.
-See [the comparison and adoption record](./PSTACK_AUDIT.md).
 
 Per-edit whole-project formatting and lexical type-safety hooks are retired.
 Format owned files after a coherent unit, then run the relevant behavioral

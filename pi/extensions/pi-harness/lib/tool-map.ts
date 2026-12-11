@@ -2,13 +2,6 @@
  * Maps pi built-in tool invocations to the Claude Code tool vocabulary the
  * existing bash hooks were written against.
  *
- * Field shapes measured on pi 0.80.6 (Phase 0, V3 —
- * tests/fixtures/pi-harness/raw/):
- *   bash  = { command, timeout? (seconds) }
- *   write = { path, content }
- *   edit  = { path, edits: [{ oldText, newText }] }
- *   read  = { path, offset?, limit? }
- *
  * Claude equivalents: Bash { command, timeout (ms) }, Write { file_path,
  * content }, MultiEdit { file_path, edits: [{ old_string, new_string }] },
  * Read { file_path, offset, limit }. Unknown tools pass through unchanged so

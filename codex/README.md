@@ -40,7 +40,7 @@ Per-edit whole-project formatting and lexical type-safety hooks are retired.
 Format owned files after a coherent change, then run the project's behavioral
 checks, parser-aware lint and compiler explicitly. The shared `engineering`
 skill supplies task-specific methods adapted from pstack without another CLI,
-model router or task store. See [the audit](../pi/PSTACK_AUDIT.md).
+model router or task store.
 
 Bit issues serve only as handoff anchors (`write-session` /
 `restoring-session`). The `bit_command_policy.sh` hook and `harness.rules` keep
