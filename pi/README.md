@@ -23,7 +23,7 @@ auth.json, settings.json, sessions).
 
 ```bash
 bun install --frozen-lockfile                           # reproducible local baseline
-bun install -g @earendil-works/pi-coding-agent@1.7.0   # install the same version as the local baseline
+bun install -g @earendil-works/pi-coding-agent@1.9.1   # install the same version as the local baseline
 bun run src/index.ts install                            # deploys the symlinks
 pi                                                      # /login → provider of choice
 bun run check:pi-compat                                 # compile + offline real-pi RPC smoke
@@ -43,9 +43,10 @@ when its public declarations compile the self-contained extensions and its real
 CLI passes the isolated RPC probe. `check:pi-version` remains as a
 backward-compatible alias for `check:pi-compat`.
 
-The 1.7.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
-`pi-schema` comes from the exact dependencies of `pi-ai` and
-`pi-agent-core`. The coding agent still depends on TypeBox. Global discovery
+The 1.9.1 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
+`pi-schema` is an exact transitive dependency of the local baseline, declared by
+`pi-coding-agent`, `pi-ai`, `pi-agent-core`, and `pi-mcp`. The coding agent still
+depends on TypeBox. Global discovery
 captures `pi-schema` and `chord` when the installed manifests require them.
 Pi 1.0.4 requires `chord`, and Pi 1.6.0 can have it installed globally without
 using it in the active Pi package cohort.

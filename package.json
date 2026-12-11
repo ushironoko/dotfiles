@@ -44,9 +44,9 @@
     "satoru-render": "1.0.13"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
-    "@earendil-works/pi-coding-agent": "1.7.0",
-    "@earendil-works/pi-tui": "1.7.0",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-coding-agent": "1.9.1",
+    "@earendil-works/pi-tui": "1.9.1",
     "@prettier/plugin-oxc": "0.0.4",
     "@tskm/compiler": "0.7.0",
     "@tskm/core": "0.5.0",
