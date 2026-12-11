@@ -16,21 +16,12 @@ const codexHookFiles = [
 ] as const;
 
 const sharedAgentSkills = [
-  "create-pr",
-  "empirical-prompt-tuning",
-  "engineering",
   "html-to-svg",
-  "octorus",
-  "output-learn",
   "restoring-session",
-  "smart-compact",
   "write-session",
 ] as const;
 
-// pi-vocabulary forks of harness-specific skills. pi discovers
-// ~/.pi/agent/skills BEFORE ~/.agents/skills and keeps the first skill on a
-// name collision (pi 0.80.6 docs/skills.md), so these shadow the shared
-// Claude-vocabulary versions for pi only.
+// Pi installs its own session skills.
 const piForkedSkills = [
   "restoring-session",
   "smart-compact",

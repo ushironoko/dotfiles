@@ -19,38 +19,21 @@ The three directory rows are installed as selective child links, so existing
 custom agents, hooks, and skills with other names can coexist. Preview the
 deployment with `bun run src/index.ts install -d` before applying it.
 
-## Lifecycle mapping
+## Skills and hooks
 
-| Claude event        | Codex implementation                                        |
-| ------------------- | ----------------------------------------------------------- |
-| `PreToolUse`        | Native `PreToolUse` adapters                                |
-| `PermissionRequest` | Native `PermissionRequest` adapter                          |
-| `PostToolUse`       | No automatic per-edit quality commands                      |
-| `Stop`              | Native notification hook                                    |
-| `Notification`      | TUI notifications plus the `Stop` notification adapter      |
-| `WorktreeCreate`    | Native App worktree, or explicit create-and-reopen adapter  |
-| `WorktreeRemove`    | Native cleanup, or confirmed clean managed-worktree adapter |
-
-Codex 0.144.1 does not provide the last three Claude event names, asynchronous
-command handlers, or command-rendered status lines. The compatibility layer
-preserves their outcomes without registering unsupported handlers. The TUI
-status line therefore uses built-in Codex items.
-
-Per-edit whole-project formatting and lexical type-safety hooks are retired.
-Format owned files after a coherent change, then run the project's behavioral
-checks, parser-aware lint and compiler explicitly. The shared `engineering`
-skill supplies task-specific methods adapted from pstack without another CLI,
-model router or task store.
+The managed personal skills are `html-to-svg`, `write-session` and
+`restoring-session`. Other skills installed independently are left alone.
 
 Bit issues serve only as handoff anchors (`write-session` /
 `restoring-session`). The `bit_command_policy.sh` hook and `harness.rules` keep
 relay, import and clone operations blocked so issue data stays local.
 
-The explicit worktree adapter cannot move an already-running CLI/local session
+`bash ~/.codex/hooks/worktree/create.sh` cannot move an already-running CLI/local session
 into the returned path. Continue in a native Codex Worktree task or reopen that
-path as the workspace. Explicit removal requires prior user approval, a
-harness-owned marker in the shared Git directory, a clean worktree, and
-`confirmed: true`; it never force-removes a worktree.
+path as the workspace. After user approval, pass
+`{"worktree_path":"...","confirmed":true}` on stdin to
+`bash ~/.codex/hooks/worktree/remove.sh`. Removal requires a
+harness-owned marker in the shared Git directory, and a clean worktree.
 
 ## Agent synchronization
 

@@ -129,17 +129,7 @@ describe("Codex harness deployment", () => {
       },
       {
         target: "~/.agents/skills",
-        expected: [
-          "create-pr",
-          "empirical-prompt-tuning",
-          "engineering",
-          "html-to-svg",
-          "octorus",
-          "output-learn",
-          "restoring-session",
-          "smart-compact",
-          "write-session",
-        ].sort(),
+        expected: ["html-to-svg", "restoring-session", "write-session"].sort(),
       },
     ];
 

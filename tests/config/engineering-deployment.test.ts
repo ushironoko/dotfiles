@@ -17,7 +17,7 @@ import { createLogger } from "../../src/utils/logger";
 const ROOT = resolve(import.meta.dir, "../..");
 
 describe("portable engineering skill deployment", () => {
-  test("makes one skill and its references readable in all harnesses without replacing runtime state", async () => {
+  test("keeps engineering in Claude and Pi only and preserves runtime state", async () => {
     const home = await mkdtemp(join(tmpdir(), "engineering-deploy-"));
     const manager = createSymlinkManager(createLogger(false, false));
     const targets = [
@@ -50,6 +50,21 @@ describe("portable engineering skill deployment", () => {
         });
       }
       for (const parent of [".claude", ".agents", ".pi/agent"]) {
+        const parentStat = await lstat(join(home, parent));
+        expect(parentStat.isSymbolicLink()).toBe(false);
+        expect(
+          await readFile(join(home, parent, "settings.json"), "utf8"),
+        ).toBe("local state");
+        const unrelated =
+          parent === ".claude" ? "unrelated" : "skills/unrelated";
+        expect(
+          await readFile(join(home, parent, unrelated, "SKILL.md"), "utf8"),
+        ).toBe("unrelated skill");
+      }
+      await expect(
+        lstat(join(home, ".agents/skills/engineering")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      for (const parent of [".claude", ".pi/agent"]) {
         const skill = join(home, parent, "skills/engineering");
         expect(await realpath(skill)).toBe(source);
         expect(await readFile(join(skill, "SKILL.md"), "utf8")).toBe(
@@ -68,16 +83,6 @@ describe("portable engineering skill deployment", () => {
           );
           expect(reference.length).toBeGreaterThan(0);
         }
-        const parentStat = await lstat(join(home, parent));
-        expect(parentStat.isSymbolicLink()).toBe(false);
-        expect(
-          await readFile(join(home, parent, "settings.json"), "utf8"),
-        ).toBe("local state");
-        const unrelated =
-          parent === ".claude" ? "unrelated" : "skills/unrelated";
-        expect(
-          await readFile(join(home, parent, unrelated, "SKILL.md"), "utf8"),
-        ).toBe("unrelated skill");
       }
     } finally {
       await rm(home, { recursive: true, force: true });

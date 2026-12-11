@@ -1,64 +1,11 @@
-# Codex harness
+Communicate in Japanese unless the user requests another language.
 
-This is the Codex-native counterpart of `~/.claude/CLAUDE.md`. Communicate with
-the user in Japanese unless they request another language.
-
-## Working rules
-
-- Inspect the repository to uncover missing requirements; do not ask for facts
-  that can be discovered locally.
-- When a decision depends on versions, APIs or practices that may have changed,
-  check current primary sources before deciding.
-- Pin exact dependency versions. Do not introduce ranges or `latest` unless the
-  user explicitly requests them.
-- Do not commit, push, or create a pull request without the user's explicit
-  authorization. The exception below waives only the separate confirmation of
-  the PR target, not authorization to create the PR.
-
-## Claude-skill compatibility
-
-The personal skills under `~/.agents/skills` are shared with Claude Code. When a
-skill uses Claude-specific nouns, translate them to Codex as follows:
-
-- `Agent`, `agent()`, or `subagent_type` means spawning the named Codex custom
-  agent from `~/.codex/agents`.
-- `Workflow` means Codex multi-agent orchestration: spawn bounded independent
-  agents, wait for them, and synthesize their results in the parent thread.
-- `Write` and `Bash` mean the corresponding Codex file and shell tools.
-- For `EnterWorktree`, prefer a native Worktree task or Handoff when the current
-  Codex surface supports it. A running local session cannot change its sandbox
-  root: the explicit `hooks/worktree/create.sh` adapter only creates and records
-  a worktree. After it returns a path, continue writes only from a Codex task
-  opened with that worktree as its actual workspace. Prefer native Codex cleanup.
-  Before explicit adapter removal, obtain user approval and pass
-  `{"worktree_path":"...","confirmed":true}` to
-  `bash ~/.codex/hooks/worktree/remove.sh`; it only removes clean,
-  harness-created linked worktrees.
-- `AskUserQuestion` means asking a concise question only for missing
-  authorization or an unavailable requirement.
-- A manual Claude `/compact` instruction means the corresponding Codex compact
-  action; never pretend a slash command ran when the current surface cannot run
-  it.
-
-Imported agent names `codex-reviewer`, `codex-poc`, and `codex-runner` are
-compatibility names for native Codex roles. They provide fresh context and
-specialization, but they are not a different model family. Never describe their
-output as cross-model evidence. If the user explicitly requires cross-model
-review, use an actually different provider or report that this extra guarantee
-is unavailable.
-
-## Subagents
-
-Subagents are optional. Use one when it buys something: independent read-heavy
-work, a lengthy check, a competing prototype, or an independent review.
-
-- `codex-reviewer` reviews read-only.
-- `codex-poc` runs only in an explicitly supplied isolated linked worktree. It
-  must refuse the main checkout and must not commit or merge.
-- `codex-runner` writes only within target files or a directory the parent
-  assigned. It must not commit or overlap another writer's scope.
-- For parallel writes, partition paths first and treat the parent's aggregate
-  diff as authoritative.
+- Pin exact dependency versions unless the user requests otherwise.
+- Do not commit, push, or create a PR without explicit authorization.
+- For parallel writes, assign disjoint paths. Native Codex roles do not
+  constitute cross-model review.
+- Worktree creation does not change the active workspace. Reopen the new
+  worktree before editing. Obtain user approval before removing it.
 
 ## TypeScript projects
 
@@ -95,10 +42,3 @@ Before `gh pr create`:
 Never put private repository names, organization/client names, internal project
 details, or infrastructure identifiers in commit messages, PR descriptions, or
 durable instruction files.
-
-## Harness lifecycle gaps
-
-Codex supports the shared pre/post tool, permission, session, prompt, subagent,
-and stop hooks. It does not expose Claude's `Notification`, `WorktreeCreate`,
-or `WorktreeRemove` events directly. This harness maps notification to `Stop`
-and uses the explicit worktree commands above.
