@@ -14,6 +14,6 @@
   "packages": [
     "git:github.com/zacbemis/pi-antigravity-acp-provider@9fa9cc7d4ffa2ac9b2177d6dcf72a8b87c30f4f1",
     "git:github.com/KShivendu/pi-import-claude-history@c064b4aab065652c58ba91f60f1ee20357591aaf",
-    "npm:pi-browser-harness@0.19.2"
+    "git:github.com/amankumarsingh77/pi-browser-harness@f71c690c6087a156fea2ac4fcb1030dd5eb8ed4a"
   ]
 }
