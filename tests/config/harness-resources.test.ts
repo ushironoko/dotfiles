@@ -156,7 +156,7 @@ describe("maintained harness resources", () => {
       "claude/.claude/CLAUDE.md",
       "codex/AGENTS.md",
       "codex/README.md",
-      "pi/SYSTEM.md",
+      "pi/instructions.md",
       "pi/README.md",
       "scripts/sync-codex-agents.ts",
       "dotfiles.config.ts",

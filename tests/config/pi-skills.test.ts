@@ -14,6 +14,7 @@ const RETIRED_PI_SKILLS = [
   "plan-review",
   "permission-audit-analysis",
   "start-work",
+  "smart-compact",
 ] as const;
 
 describe("Pi skill installation", () => {
@@ -25,12 +26,7 @@ describe("Pi skill installation", () => {
       source: "./pi/skills",
       target: "~/.pi/agent/skills",
       type: "selective",
-      include: [
-        "restoring-session",
-        "smart-compact",
-        "write-session",
-        "project-memory",
-      ],
+      include: ["restoring-session", "write-session", "project-memory"],
     });
     for (const skill of mapping?.include ?? []) {
       expect(existsSync(resolve(ROOT, "pi/skills", skill, "SKILL.md"))).toBe(

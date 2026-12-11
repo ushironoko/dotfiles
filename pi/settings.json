@@ -4,6 +4,11 @@
   "defaultModel": "gpt-6.2-sol",
   "defaultThinkingLevel": "xhigh",
   "transport": "sse",
+  "defaultTools": [
+    "+grep",
+    "+find",
+    "+ls"
+  ],
   "tuiMode": "fullscreen",
   "fullscreenScrollbar": "hidden",
   "editorPaddingX": 1,

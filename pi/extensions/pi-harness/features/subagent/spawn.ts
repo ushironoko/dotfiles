@@ -12,6 +12,7 @@ import {
   RESTRICTED_CHILD_TOOLS_ENV,
   restrictedBuiltinTools,
 } from "../../lib/child-tool-profile";
+import type { ChildEffort } from "../child-runs/effort";
 import type { ChildObservation } from "../child-runs/model";
 import { createChildProtocolParser } from "../child-runs/protocol";
 import {
@@ -92,6 +93,7 @@ type SpawnFunction = (
 
 interface SpawnAgentOptions {
   cwd: string;
+  effort?: ChildEffort;
   signal?: AbortSignal;
   /** Harness-owned, non-secret correlation fields for child audit records. */
   spawnFn?: SpawnFunction;
@@ -207,8 +209,10 @@ const spawnAgent = async (
   if (isAborted(options.signal)) throw new Error("Subagent was aborted");
   const args = ["--mode", "json", "-p", "--no-session"];
   if (agent.model !== undefined) args.push("--model", agent.model);
+  const thinking = options.effort ?? agent.thinking;
+  if (thinking !== undefined) args.push("--thinking", thinking);
   if (agent.tools !== undefined && agent.tools.length > 0) {
-    args.push("--tools", agent.tools.join(","));
+    args.push("--no-mcp", "--tools", agent.tools.join(","));
   }
 
   let promptDirectory: string | undefined;

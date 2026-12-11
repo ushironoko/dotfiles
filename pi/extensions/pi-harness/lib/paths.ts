@@ -8,7 +8,7 @@ import { join } from "node:path";
 export interface HarnessPaths {
   home: string;
   claudeHooksDir: string;
-  claudeAgentsDir: string;
+  piAgentsDir: string;
   codexHooksDir: string;
   localConfigFile: string;
   logDir: string;
@@ -17,7 +17,7 @@ export interface HarnessPaths {
 export const resolvePaths = (home: string = homedir()): HarnessPaths => ({
   home,
   claudeHooksDir: join(home, ".claude", "hooks"),
-  claudeAgentsDir: join(home, ".claude", "agents"),
+  piAgentsDir: join(home, ".pi", "agent", "agents"),
   codexHooksDir: join(home, ".codex", "hooks"),
   localConfigFile: join(home, ".pi", "agent", "pi-harness.local.json"),
   logDir: join(home, ".pi", "agent", "pi-harness", "logs"),

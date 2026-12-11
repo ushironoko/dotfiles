@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseAgentMarkdown, type AgentDefinition } from "../../lib/agent-md";
+import type { CtxLike, PiLike } from "../../lib/pi-like";
 import { capText } from "./spawn";
 
 const loadAgents = (dir: string): AgentDefinition[] => {
@@ -24,7 +25,16 @@ const loadAgents = (dir: string): AgentDefinition[] => {
       const agent = parseAgentMarkdown(
         readFileSync(join(dir, entry.name), "utf8"),
       );
-      if (agent !== undefined) agents.push(agent);
+      if (agent === undefined) continue;
+      if (agent.name === "scout" || agent.name === "codex-reviewer") {
+        const readers = ["read", "grep", "find", "ls", "hearth_graph"];
+        const tools =
+          agent.tools?.filter((name) => readers.includes(name)) ?? readers;
+        // An empty --tools list would fall back to the default writable profile.
+        if (tools.length > 0) agents.push({ ...agent, tools });
+      } else {
+        agents.push(agent);
+      }
     } catch {
       // Ignore unreadable or malformed agent files during discovery.
     }
@@ -32,9 +42,22 @@ const loadAgents = (dir: string): AgentDefinition[] => {
   return agents;
 };
 
-// Shared agent lookup for both the subagent and workflow features (previously
-// duplicated as findAgent/resolveAgent). Throws with the available names when
-// the requested agent is unknown.
+export const loadSessionAgents = (
+  dir: string,
+  pi: PiLike,
+  ctx: CtxLike,
+): AgentDefinition[] => {
+  const parent = ctx.model;
+  const model =
+    parent?.provider && parent.id
+      ? `${parent.provider}/${parent.id}`
+      : undefined;
+  const thinking = model === undefined ? undefined : pi.getThinkingLevel();
+  return loadAgents(dir).map((agent) =>
+    agent.model === undefined ? { ...agent, model, thinking } : agent,
+  );
+};
+
 const findAgent = (
   agents: AgentDefinition[],
   name: string,

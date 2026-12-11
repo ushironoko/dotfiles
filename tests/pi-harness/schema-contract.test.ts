@@ -477,6 +477,27 @@ expectedWorkflowStages.description = `Stages executed sequentially; at most ${MA
 objectAt(expectedWorkflowStages, ["items", "properties", "tasks"]).maxItems =
   MAX_STAGE_TASKS;
 
+const taskEffort = {
+  enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+  description: "Reasoning effort for this task. Choose by difficulty.",
+};
+const subagentProperties = objectAt(expectedSchemas, [
+  "subagent",
+  "properties",
+]);
+subagentProperties.effort = taskEffort;
+for (const mode of ["tasks", "chain"]) {
+  objectAt(subagentProperties, [mode, "items", "properties"]).effort =
+    taskEffort;
+}
+objectAt(expectedWorkflowStages, [
+  "items",
+  "properties",
+  "tasks",
+  "items",
+  "properties",
+]).effort = taskEffort;
+
 describe("schema contract: equivalence to typebox baseline", () => {
   for (const toolName of Object.keys(expectedSchemas)) {
     test(`${toolName} matches the pre-migration schema (modulo N1/N2/N3)`, () => {
@@ -682,6 +703,33 @@ describe("schema contract: pi validator accepts/rejects (real path)", () => {
     expect(validate("worktree_create", { name: "feat/x" })).toMatchObject({
       name: "feat/x",
     });
+  });
+
+  test("accepts only Pi thinking levels at each delegation site", () => {
+    expect(
+      validate("subagent", { agent: "scout", task: "inspect", effort: null }),
+    ).toEqual({ agent: "scout", task: "inspect" });
+    for (const effort of [...taskEffort.enum, "invalid", 42]) {
+      const item = { agent: "scout", task: "inspect", effort };
+      const workflow = {
+        stages: [
+          {
+            mode: "single",
+            tasks: [{ agentType: "scout", task: "inspect", effort }],
+          },
+        ],
+      };
+      for (const run of [
+        () => validate("subagent", item),
+        () => validate("subagent", { tasks: [item] }),
+        () => validate("subagent", { chain: [item] }),
+        () => validate("workflow", workflow),
+      ]) {
+        if (typeof effort === "string" && taskEffort.enum.includes(effort))
+          expect(run).not.toThrow();
+        else expect(run).toThrow();
+      }
+    }
   });
 
   test("rejects missing required arguments", () => {

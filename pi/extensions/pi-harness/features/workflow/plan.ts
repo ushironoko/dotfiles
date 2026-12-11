@@ -1,12 +1,5 @@
-/**
- * Pure validation and normalization for workflow plans:
- *
- * - codex-poc must run inside an isolated worktree (codex-stage.sh refuses
- *   non-worktree targets with exit 14).
- * - parallel codex-runner tasks must declare disjoint writeScopes — the
- *   wrapper does not lock the tree, so overlapping parallel writes corrupt it.
- */
 import { isAbsolute } from "node:path";
+import { isChildEffort, type ChildEffort } from "../child-runs/effort";
 import { MAX_CHILD_RUNS_PER_INVOCATION } from "../child-runs/limits";
 
 export const MAX_WORKFLOW_STAGES = 8;
@@ -17,6 +10,7 @@ export interface WorkflowTaskPlan {
   agentType: string;
   task: string;
   cwd?: string;
+  effort?: ChildEffort;
   isolation?: "worktree";
   readOnly?: boolean;
   writeScope?: string[];
@@ -112,6 +106,12 @@ const validateTask = (value: unknown, label: string): TaskValidation => {
     ({ agentType } = value);
   }
 
+  let effort: ChildEffort | undefined;
+  if (value.effort !== undefined) {
+    if (isChildEffort(value.effort)) ({ effort } = value);
+    else errors.push(`${label}.effort: invalid reasoning effort`);
+  }
+
   let cwd: string | undefined;
   if (value.cwd !== undefined) {
     if (typeof value.cwd !== "string" || value.cwd === "") {
@@ -156,9 +156,7 @@ const validateTask = (value: unknown, label: string): TaskValidation => {
   }
 
   if (agentType === "codex-poc" && isolation !== "worktree") {
-    errors.push(
-      `${label}: codex-poc requires isolation "worktree" (codex-stage.sh refuses non-worktree targets with exit 14)`,
-    );
+    errors.push(`${label}: codex-poc requires isolation "worktree"`);
   }
   if (isolation === "worktree" && cwd !== undefined) {
     errors.push(
@@ -173,6 +171,7 @@ const validateTask = (value: unknown, label: string): TaskValidation => {
     task: {
       agentType,
       task: taskText,
+      ...(effort === undefined ? {} : { effort }),
       ...(cwd === undefined ? {} : { cwd }),
       ...(isolation === undefined ? {} : { isolation }),
       ...(readOnly === undefined ? {} : { readOnly }),

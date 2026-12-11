@@ -138,6 +138,21 @@ describe("codex-web input boundaries", () => {
     });
   });
 
+  test("bounds and checks each question and the combined request", () => {
+    for (const relatedQueries of [
+      [""],
+      ["x", "y", "z"],
+      ["x".repeat(1999)],
+      ["Bearer abcdefghijklmnopqrstuvwxyz"],
+      null,
+      "bad",
+    ]) {
+      expect(() =>
+        parseWebSearchInput({ query: "ok", relatedQueries }),
+      ).toThrow();
+    }
+  });
+
   test("rejects unsafe or secret-bearing URL inputs", () => {
     for (const url of [
       "http://example.com",
@@ -530,7 +545,9 @@ describe("pi codex-web extension", () => {
     if (!search) throw new Error("web_search was not registered");
 
     const previousFetch = globalThis.fetch;
+    const requests: string[] = [];
     const fetchMock: FetchLike = async (_input, init) => {
+      requests.push(String(init?.body));
       const headers = new Headers(init?.headers);
       expect(headers.get("authorization")).toBe(`Bearer ${tokenFor()}`);
       expect(headers.get("chatgpt-account-id")).toBe("acct_test");
@@ -539,11 +556,15 @@ describe("pi codex-web extension", () => {
     };
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const updates: unknown[] = [];
-    let approvalMessage = "";
+    const approvals: string[] = [];
     try {
       const result = (await search.execute(
         "tool-1",
-        { query: "latest pi release", maxSources: 2 },
+        {
+          query: "latest pi release",
+          relatedQueries: ["release notes", "compatibility"],
+          maxSources: 2,
+        },
         undefined,
         (update: unknown) => updates.push(update),
         {
@@ -564,7 +585,7 @@ describe("pi codex-web extension", () => {
           },
           ui: {
             confirm: async (_title, message) => {
-              approvalMessage = message;
+              approvals.push(message);
               return true;
             },
           },
@@ -587,7 +608,16 @@ describe("pi codex-web extension", () => {
       });
       expect(JSON.stringify(result)).not.toContain(tokenFor());
       expect(JSON.stringify(updates)).not.toContain("Bounded cited answer");
-      expect(approvalMessage).toContain("latest pi release");
+      expect(approvals).toHaveLength(1);
+      expect(requests).toHaveLength(1);
+      for (const query of [
+        "latest pi release",
+        "release notes",
+        "compatibility",
+      ]) {
+        expect(approvals[0]).toContain(query);
+        expect(requests[0]).toContain(query);
+      }
     } finally {
       globalThis.fetch = previousFetch;
     }

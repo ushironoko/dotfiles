@@ -1,3 +1,8 @@
+import {
+  CHILD_EFFORT_GUIDANCE,
+  isChildEffort,
+  type ChildEffort,
+} from "../child-runs/effort";
 import { createAbortController } from "../../lib/abort";
 import type { CtxLike, PiLike } from "../../lib/pi-like";
 import type { HarnessConfig } from "../../config";
@@ -10,7 +15,7 @@ import {
 } from "../child-runs/limits";
 import type { ChildObservation } from "../child-runs/model";
 import { renderChildRunsResult } from "../child-runs/presentation";
-import { findAgent, loadAgents } from "./loader";
+import { findAgent, loadAgents, loadSessionAgents } from "./loader";
 import { MAX_CHAIN_DEPTH, MAX_PARALLEL_TASKS } from "./limits";
 import { SubagentParameters } from "./parameters.generated";
 import {
@@ -24,6 +29,7 @@ interface TaskItem {
   agent: string;
   task: string;
   cwd?: string;
+  effort?: ChildEffort;
 }
 
 interface SubagentParams {
@@ -32,6 +38,7 @@ interface SubagentParams {
   tasks?: TaskItem[];
   chain?: TaskItem[];
   cwd?: string;
+  effort?: ChildEffort;
 }
 
 interface SetupSubagentOptions {
@@ -239,11 +246,14 @@ const setupSubagent = (
     DEFAULT_MAX_CONCURRENT_CHILDREN;
   const semaphore = createSemaphore(maxConcurrency);
 
+  const names = loadAgents(config.paths.piAgentsDir)
+    .filter((agent) => agent.name !== "codex-poc")
+    .map((agent) => agent.name);
   const tool = {
     name: "subagent",
     label: "Subagent",
-    description:
-      "Start configured agents in single, parallel, or chain mode. Returns an invocation ID immediately; completion is delivered to the parent automatically.",
+    description: `Run Pi agents in single, parallel or chain mode. Available: ${names.join(", ") || "none"}. Supply diffs for read-only review. Use workflow for parallel writers and isolated prototypes. Completion is automatic.`,
+    promptGuidelines: [CHILD_EFFORT_GUIDANCE],
     parameters: SubagentParameters,
     async execute(
       toolCallId: string,
@@ -253,7 +263,7 @@ const setupSubagent = (
       ctx: CtxLike,
     ) {
       assertChildRunsConfiguration(config.childRuns?.configurationError);
-      const agents = loadAgents(config.paths.claudeAgentsDir);
+      const agents = loadSessionAgents(config.paths.piAgentsDir, pi, ctx);
       const hasChain = (params.chain?.length ?? 0) > 0;
       const hasTasks = (params.tasks?.length ?? 0) > 0;
       const hasSingle = params.agent !== undefined && params.task !== undefined;
@@ -293,7 +303,27 @@ const setupSubagent = (
       // Resolve every agent before registering or scheduling any background
       // work. Single/chain used to defer this lookup until execution, which
       // would turn an input error into a late completion failure.
-      for (const item of declaredItems) findAgent(agents, item.agent);
+      if (params.effort !== undefined && !isChildEffort(params.effort)) {
+        throw new Error("Invalid subagent effort");
+      }
+      for (const item of declaredItems) {
+        if (item.effort !== undefined && !isChildEffort(item.effort)) {
+          throw new Error(`Invalid effort for agent ${item.agent}`);
+        }
+        if (item.agent === "codex-poc")
+          throw new Error(
+            'Use workflow with isolation "worktree" for codex-poc',
+          );
+        findAgent(agents, item.agent);
+      }
+      if (
+        hasTasks &&
+        declaredItems.filter((item) => item.agent === "codex-runner").length > 1
+      ) {
+        throw new Error(
+          "Use workflow with disjoint writeScope entries for parallel codex-runner tasks",
+        );
+      }
 
       let mode: "chain" | "parallel" | "single" = "single";
       if (hasChain) mode = "chain";
@@ -402,6 +432,7 @@ const setupSubagent = (
             item.task,
             {
               cwd: item.cwd ?? defaultCwd,
+              effort: item.effort ?? params.effort,
               signal: taskSignal,
               spawnFn: options.spawnFn,
               onUpdate: emitUpdate,

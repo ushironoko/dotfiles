@@ -7,7 +7,6 @@ import {
   type PermissionBlockerOptions,
 } from "./lib/tool-block";
 import setupHookBridge from "./features/hook-bridge/index";
-import setupGitHubCliReminder from "./features/github-cli-reminder/index";
 import setupProgressReminder from "./features/progress-reminder/index";
 import setupSubagent from "./features/subagent/index";
 import setupWorkflow from "./features/workflow/index";
@@ -64,7 +63,6 @@ const setupHarness = (
   // Parent turns receive hidden user-facing guidance. Child processes omit it
   // because their progress is reported through the parent orchestrator.
   if (!config.isChild) {
-    setupGitHubCliReminder(pi);
     setupProgressReminder(pi);
   }
 

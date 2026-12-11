@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 
 const MAX_QUERY_LENGTH = 2_000;
+const MAX_RELATED_QUERIES = 2;
 const MAX_URL_LENGTH = 2_048;
 const MAX_SOURCES = 8;
 
@@ -66,6 +67,13 @@ const WebSearchParameters = {
       minLength: 1,
       maxLength: MAX_QUERY_LENGTH,
       description: "Search query. Do not include credentials or private data.",
+    },
+    relatedQueries: {
+      type: "array",
+      items: { type: "string", minLength: 1, maxLength: MAX_QUERY_LENGTH },
+      maxItems: MAX_RELATED_QUERIES,
+      description:
+        "Optional related questions to answer together in the same approved search. Combined limit 2000 characters.",
     },
     maxSources: {
       type: "integer",
@@ -291,8 +299,20 @@ const normalizeProviderSourceUrl = (value: unknown): string | undefined => {
 
 const parseWebSearchInput = (value: unknown): WebSearchInput => {
   if (!isRecord(value)) throw new Error("web_search input must be an object");
+  const query = requireBoundedText(value.query, "query");
+  const related =
+    value.relatedQueries === undefined ? [] : value.relatedQueries;
+  if (!Array.isArray(related) || related.length > MAX_RELATED_QUERIES) {
+    throw new Error(
+      `relatedQueries must contain at most ${MAX_RELATED_QUERIES} questions`,
+    );
+  }
+  const questions = [
+    query,
+    ...related.map((item) => requireBoundedText(item, "relatedQueries")),
+  ];
   return {
-    query: requireBoundedText(value.query, "query"),
+    query: requireBoundedText(questions.join("\n\n"), "combined query"),
     maxSources: parseMaxSources(value.maxSources),
   };
 };

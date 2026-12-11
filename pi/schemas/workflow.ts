@@ -25,6 +25,7 @@ import {
   MAX_WORKFLOW_STAGES,
   MAX_WORKFLOW_TASKS,
 } from "../extensions/pi-harness/features/workflow/plan";
+import { TaskEffort } from "./effort";
 
 const passthrough = { rest: "passthrough" } as const;
 
@@ -37,6 +38,7 @@ const WorkflowTaskParameters = object(
       ),
     ),
     task: pipe(string(), description("Task delegated to the agent")),
+    effort: TaskEffort,
     cwd: optional(
       pipe(
         string(),

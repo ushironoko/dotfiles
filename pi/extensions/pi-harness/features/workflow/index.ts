@@ -1,11 +1,10 @@
+import { CHILD_EFFORT_GUIDANCE } from "../child-runs/effort";
 /**
  * workflow feature — staged multi-agent orchestration with engine-enforced
  * ground rules (plan.ts is the authoritative validator):
  *
  * - Stages run sequentially; fan-out tasks run with a bounded worker pool.
- * - A failing task degrades the stage instead of aborting the workflow
- *   (codex-stage.sh exit 15 = rate-limited must not sink other results);
- *   synthesis/judging over the reported results stays with the parent LLM.
+ * - A failing task degrades the stage instead of aborting the workflow.
  * - isolation "worktree" provisions a validated linked worktree via the
  *   bit-task creator (S1 postconditions) and assigns it as the task cwd.
  *   Created worktrees are never merged or removed by the engine.
@@ -31,7 +30,7 @@ import {
   makeWorktreeCreator,
 } from "../bit-task/index";
 import { replacePrevious } from "../../lib/placeholder";
-import { findAgent, loadAgents } from "../subagent/loader";
+import { findAgent, loadAgents, loadSessionAgents } from "../subagent/loader";
 import {
   capText,
   PER_TASK_OUTPUT_CAP,
@@ -409,8 +408,12 @@ const setupWorkflow = (
   const tool = {
     name: "workflow",
     label: "Workflow",
-    description:
-      'Start a staged multi-agent workflow in the background and return an invocation ID immediately; completion is delivered to the parent automatically. Each task names its agentType (any available agent, including codex-reviewer / codex-runner / codex-poc); the engine enforces codex-poc worktree isolation and disjoint codex-runner writeScopes, and never merges or removes created worktrees. A task may reference prior stages with the reserved placeholder {previous}: at run time it expands to a digest of every already-completed stage in declaration order (including failures and any worktree paths), so e.g. a later review stage can read the paths a prior implement stage created. {previous} is a reserved token (no literal escape); tasks in the first stage expand it to "(no prior stages)".',
+    description: `Run sequential stages of Pi agents (${
+      loadAgents(config.paths.piAgentsDir)
+        .map((agent) => agent.name)
+        .join(", ") || "none"
+    }). Use isolation "worktree" for codex-poc and disjoint writeScope paths for parallel codex-runner tasks. Worktrees are left in place. {previous} inserts prior stage results including failures. Completion is automatic.`,
+    promptGuidelines: [CHILD_EFFORT_GUIDANCE],
     parameters: WorkflowParameters,
     async execute(
       toolCallId: string,
@@ -444,7 +447,7 @@ const setupWorkflow = (
 
       // Pre-flight the whole roster before any worktree or process side
       // effect: an unknown agent in stage 3 must not leave stages 1-2 ran.
-      const agents = loadAgents(config.paths.claudeAgentsDir);
+      const agents = loadSessionAgents(config.paths.piAgentsDir, pi, ctx);
       for (const stage of validation.stages) {
         for (const task of stage.tasks) findAgent(agents, task.agentType);
       }
@@ -685,9 +688,12 @@ const setupWorkflow = (
                   task.readOnly === true
                     ? { ...definition, tools: ["read"] }
                     : definition,
-                  taskText,
+                  task.writeScope?.length
+                    ? `Assigned write scope: ${JSON.stringify(task.writeScope)}\n${taskText}`
+                    : taskText,
                   {
                     cwd,
+                    effort: task.effort,
                     signal: executionSignal,
                     spawnFn: options.spawnFn,
                     onUpdate: emitUpdate,

@@ -1,23 +1,22 @@
 # pi harness
 
-Side-by-side port of the Claude Code / Codex harness to
-[earendil-works/pi](https://github.com/earendil-works/pi), deployed as child
-links only (never replacing `~/.pi/agent`, which stays machine-local:
-auth.json, settings.json, sessions).
+Pi uses its built-in system prompt and tool guidance. Personal instructions
+load as global context alongside the project's own instructions. Only selected
+children of `~/.pi/agent` are linked. Local agents, auth and sessions stay in place.
 
 ## Layout
 
-| Repo path                           | Deployed to                                | Mechanism                                     |
-| ----------------------------------- | ------------------------------------------ | --------------------------------------------- |
-| `pi/SYSTEM.md`                      | `~/.pi/agent/SYSTEM.md`                    | dotfiles file symlink                         |
-| `pi/extensions/pi-harness`          | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink                    |
-| `pi/extensions/hearth-tools`        | `~/.pi/agent/extensions/hearth-tools`      | dotfiles directory symlink                    |
-| `pi/extensions/codex-web`           | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink                    |
-| `pi/themes/transparent-dark.json`   | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink                         |
-| `claude/.claude/skills`             | `~/.agents/skills`                         | existing shared mapping                       |
-| `pi/skills`                         | `~/.pi/agent/skills`                       | selective symlink (3 forks + 1 pi-only skill) |
-| `claude/.claude/skills/engineering` | `~/.pi/agent/skills/engineering`           | shared skill child link                       |
-| `claude/.claude/skills/rex`         | `~/.pi/agent/skills/rex`                   | shared skill child link                       |
+| Repo path                         | Deployed to                                | Mechanism                   |
+| --------------------------------- | ------------------------------------------ | --------------------------- |
+| `pi/settings.json`                | `~/.pi/agent/settings.json`                | filtered live settings file |
+| `pi/instructions.md`              | `~/.pi/agent/AGENTS.md`                    | dotfiles file symlink       |
+| `pi/extensions/pi-harness`        | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink  |
+| `pi/extensions/hearth-tools`      | `~/.pi/agent/extensions/hearth-tools`      | dotfiles directory symlink  |
+| `pi/extensions/codex-web`         | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink  |
+| `pi/themes/transparent-dark.json` | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink       |
+| `pi/agents`                       | `~/.pi/agent/agents`                       | three selective role links  |
+| `pi/skills`                       | `~/.pi/agent/skills`                       | three selective skill links |
+| `claude/.claude/skills/rex`       | `~/.pi/agent/skills/rex`                   | shared skill child link     |
 
 ## Install
 
@@ -29,6 +28,10 @@ pi                                                      # /login → provider of
 bun run check:pi-compat                                 # compile + offline real-pi RPC smoke
 bun run update:pi                                       # preflight, update, verify, auto-rollback
 ```
+
+To select Astra 6.3 when available, check `pi --list-models gpt-6.3-astra`
+and run `pi --model openai-codex/gpt-6.3-astra --thinking xhigh` if listed.
+The checked-in default remains usable before the provider offers this model.
 
 Select `transparent-dark` from `/settings` after installation. The theme keeps
 only the user-message background opaque; tool, skill/custom-message, and
@@ -217,15 +220,9 @@ through wrappers, Git location options, substitutions, and compound shells.
 Read-only `notes list` / `notes show` receive no broad allow and stay on the
 ordinary Bash policy path.
 
-Every agent start adds role-specific stewardship guidance. Parent agents
-proactively evaluate durable candidates when verified lasting knowledge emerges
-and before task completion, PR creation/update, checkpoints, compaction,
-pausing, or ending work; they do not wait for a user request. Evaluation may be
-a no-op. A clear candidate uses recall-before-put and needs no confirmation
-question merely to persist it. Child agents remain read-only and return a
-proposed path, description, distilled content, and evidence to the parent for
-independent verification. The extension does not scrape conversations or write
-memory mechanically: the parent remains responsible for the semantic decision.
+Only save verified knowledge that will help later and is hard to recover.
+The parent checks for duplicates before saving. Children can report candidates
+but cannot write. Routine task completion does not require a memory check.
 
 On the first eligible agent start, the feature injects a bounded merged index
 once per active session branch. The index contains only path, description,
@@ -303,10 +300,10 @@ send data to allowed hosts. Pi does not keep a separate command approval log
 or aggregate approval records. Normal Pi session history is unchanged.
 
 Use `bash_escalated` only when the required effect is outside the OS sandbox.
-Every call, including managed Codex launches, presents the exact command and
+Every call presents the exact command and
 working directory with control characters escaped before the shell can launch.
 Interactive sessions use the asuku confirmation bridge
-with Pi's native confirmation available; headless managed children require an
+with Pi's native confirmation available; headless children with this tool require an
 explicit asuku allow and block when asuku denies, is unavailable, or does not
 return a decision. Pi does not automatically approve a command based on its
 shape, skill, or agent. Asuku's own Auto Approve setting applies to these
@@ -314,7 +311,7 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
-`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.0` and
+`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.1` and
 constructs one in-process `HearthEngine` per pi process. The same resident
 Engine owns file/walk caches, the warm-shell pool, and the Hearth symbol/module
 graph. Parent pi and every subagent/workflow child have separate resident state;
@@ -359,16 +356,9 @@ and syntax-highlight colors.
 gate; tool Bash and user Bash (`!`/`!!`) take it exclusively and clear all
 caches before another file operation can start, after every outcome including
 nonzero, timeout, abort, and indeterminate. Cache invalidation also runs after
-write/edit and worktree create/remove result hooks. Every managed
-subagent/workflow acquires an exclusive parent-Engine lease before child work
-begins, clears caches after settlement, and only then releases parent file
-tools. Its background acceptance result does not queue a redundant clear behind
-the live lease. Concurrent managed children share one writer epoch so fan-out
-remains parallel. Abort, branch navigation, reload, and shutdown paths use the
-same lease even when completion notification is suppressed; after a bounded
-drain timeout, the lease remains held until the late child actually settles,
-and branch navigation is cancelled until that old-branch record archives. This
-covers formatters and child writers independently of parent-message delivery.
+write/edit and worktree create/remove result hooks. Managed children invalidate the
+parent cache at startup and settlement. Parent file operations remain available
+during child work, running serially with fresh cache views.
 External editors and unmanaged processes still require `/hearth-clear-cache`,
 a restart, or `trustCache: false`. Cache invalidation also marks retained graph
 state stale; the next graph sweep revalidates it rather than trusting old module
@@ -454,7 +444,9 @@ checks are outside timed regions. Use `--json` for machine-readable output and
 OpenAI Codex model. Both make a bounded request to the fixed
 `https://chatgpt.com/backend-api/codex/responses` endpoint using pi's existing
 Codex login. Every outbound query, URL, and page question is shown for explicit
-user approval first. The tools never switch models, trust a custom base URL,
+user approval first. `web_search` accepts up to two `relatedQueries` alongside
+`query` in one approved request, with a combined 2,000-character limit.
+The tools never switch models, trust a custom base URL,
 fetch from the local network, read files, launch a browser/subprocess, or use
 browser cookies.
 
@@ -589,61 +581,39 @@ processes always disable it because they have no user-facing dialog. Call it
 alone and wait for the answer before generating answer-dependent tool calls —
 sequential execution cannot rewrite sibling calls already emitted by a model.
 
-## workflow tool
+## Native Pi agents
 
-Declarative JSON plan for staged multi-agent orchestration; the engine
-enforces the ground rules below in code (`features/workflow/plan.ts` is
-authoritative). Every task names its `agentType`; `codex-reviewer`,
-`codex-runner` and `codex-poc` are optional agent types, not a mandate.
+`subagent` and `workflow` discover `~/.pi/agent/agents/*.md`. The existing
+`codex-*` names keep saved workflow plans compatible. Each role runs directly
+in one Pi child. The parent provider, model and thinking level are captured at
+submission. A role with `pi-model` uses its own model settings.
+The parent chooses `effort` by task difficulty, even for two calls to the same
+role. Use `low` for lookups, `medium` for scoped changes, `high` for complex
+debugging and `xhigh` for difficult design or review. Each entry in
+`subagent.tasks`, `subagent.chain` or `workflow.stages[].tasks` can set its own
+level. Top-level `subagent.effort` sets the single-task level or a batch default.
+An explicit effort overrides inherited or role-specific thinking for that launch.
+Pi limits the requested level to what the selected model supports.
 
-- `codex-poc` requires `isolation: "worktree"`; the engine provisions a
-  validated linked worktree per task (bit-task creator, S1 postconditions)
-  and leaves it in place — no auto merge, no auto remove.
-- One workflow may contain up to 64 tasks across its sequential stages, and a
-  single fan-out stage may use all 64. Up to 32 child processes run at once by
-  default; remaining tasks queue in the shared cross-invocation pool.
-  `childRuns.maxConcurrent` in `pi-harness.local.json` can tune that global
-  process limit from 1 through 64 for the machine.
-- Parallel `codex-runner` tasks must declare disjoint `writeScope`s. The wrapper
-  permits one write-mode process per Git worktree; serialize same-checkout
-  runners or use distinct worktrees for parallel writes. `--dir` sets cwd,
-  not filesystem confinement.
-- Managed Codex agents invoke `codex-stage.sh` through `bash_escalated`.
-  Asuku must approve the launch in the child. The wrapper's worktree checks,
-  history guard, and locking still apply; it runs outside Pi's effect sandbox.
-- A failing task degrades the stage (reported as FAILED) instead of aborting
-  the workflow — synthesis/judging stays with the parent agent.
+Restart or reload Pi after changing the roster so the tool descriptions refresh.
 
-## Skills (3 forks + 1 pi-only skill + 2 shared skills)
+- `codex-reviewer` and a local `scout` (if installed) get only read tools.
+  Pass the diff or file references needed for review. They cannot run Git.
+- `codex-runner` handles scoped changes. Send concurrent runners through
+  `workflow` with disjoint `writeScope` entries. These are checked for overlap
+  and included in the assignment. They do not impose filesystem confinement.
+- `codex-poc` runs only via `workflow` with `isolation: "worktree"`. Pi creates
+  and validates a linked worktree and leaves it for review.
+- Workflow stages run in sequence. Failed tasks are reported to the parent.
+  A workflow can include 64 tasks. The default global pool is 32 children,
+  adjustable via `childRuns.maxConcurrent` (1–64).
 
-`write-session` / `restoring-session` / `smart-compact` are forked into
-`pi/skills/` with pi vocabulary (worktree_create / subagent / workflow tools
-instead of Claude hooks and Task tools). `write-session` and
-`restoring-session` are lightweight bit-issue handoff anchors: one
-`[handoff:<branch>]` issue per branch with snapshot comments, and no
-ownership, overlap or closure ceremony. The tracked
-Pi settings exclude `~/.agents/skills`, leaving shared Claude/Codex skills
-unchanged and outside Pi's discovery. `engineering` and `rex` are linked
-individually from the Claude skill sources without opening the shared directory.
-Invoke `/skill:rex` to load the guide from the installed `rex` CLI. This link
-does not install a Rex startup hook.
+## Skills
 
-`engineering` routes investigations, builds, measurements and verification to
-on-demand references adapted from pstack. It reuses existing lifecycle and
-memory tools rather than adding another orchestrator. Invoke it with
-`/skill:engineering`, or let its description match relevant engineering work.
-
-Per-edit whole-project formatting and lexical type-safety hooks are retired.
-Format owned files after a coherent unit, then run the relevant behavioral
-checks and repository lint/compiler gates explicitly. No replacement hook
-silently mutates files. Sandbox, trust and lifecycle
-protections remain active.
-
-`project-memory` is a pi-only durable-knowledge workflow. It requires
-recall-before-put, keeps already represented content as a no-op, restricts
-logical paths to `project/`, `feedback/`, and `reference/`, and excludes
-secrets, transcripts, full diffs, and generated blobs. Invoke it with
-`/skill:project-memory`.
+`write-session` and `restoring-session` use one local bit issue per branch
+for handoffs. `project-memory` handles verified lasting knowledge. `rex` links
+to the shared terminal guide. Pi excludes the shared personal skills directory.
+Use Pi's built-in compaction for long sessions.
 
 ## provider-log scope (V10, measured 2026-07-11)
 
@@ -672,17 +642,6 @@ Host-dependent checks:
 - [x] `bun run check:pi-baseline` passes (local lock/install integrity)
 - [ ] `bun run check:pi-compat` passes on Pi 1.6.0 (global declarations + isolated RPC)
 - [x] pi startup shows no pi-harness load errors
-- [x] Phase 3: subagent tool runs a `~/.claude/agents` definition with
-      `PI_HARNESS_CHILD=1` (nonce smoke, 2026-07-11)
-- [x] Phase 4: workflow 2-task fan-out completes with degradation reporting;
-      poc worktree auto-provisioned via gwq; workflow→codex-stage.sh
-      roundtrip returns (2026-07-11)
-- [x] Phase 5: custom footer mirrors Claude's repo/directory/branch/diff,
-      model, and remaining-context fields; Git reads remain trust-gated;
-      provider-log stays off until opted in, JSONL 0700/0600 when on; asuku
-      binary spawn path verified
-- [x] Phase 6: forked skills shadow the shared skills on name collision
-      (V7 settled)
 - [ ] TUI-only: Claude-equivalent custom footer renders in an interactive pi
       session (`session_start`); resident child browser Down/focus behavior and
       asuku toast visually confirmed after a pi update

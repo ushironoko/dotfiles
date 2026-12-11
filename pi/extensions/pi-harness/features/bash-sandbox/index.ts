@@ -427,11 +427,11 @@ export const setupBashSandbox = (
         name: "bash_escalated",
         label: "Bash (outside effect sandbox)",
         description:
-          "Execute a shell command outside the OS effect sandbox. Use when the requested effect is already known to require execution outside that sandbox (including managed codex-stage launches), or after ordinary bash is blocked. Every call requires approval.",
+          "Execute a shell command outside the OS effect sandbox. Use when the requested effect is already known to require execution outside that sandbox, or after ordinary bash is blocked. Every call requires approval.",
         promptSnippet:
           "Execute a permission-gated command outside the OS effect sandbox",
         promptGuidelines: [
-          "Use bash_escalated directly for managed codex-stage launches and other effects already known to require execution outside Pi's sandbox; otherwise use it only after ordinary bash is blocked, never merely to avoid a sandbox restriction.",
+          "Use bash_escalated only for effects that require approval outside Pi's sandbox or after ordinary bash is blocked.",
         ],
         async execute(
           toolCallId: string,

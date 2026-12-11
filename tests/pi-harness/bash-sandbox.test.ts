@@ -521,7 +521,7 @@ describe("Bash effect sandbox lifecycle", () => {
       (tool) => tool.name === "bash_escalated",
     );
     expect(escalated?.promptGuidelines?.join("\n")).toContain(
-      "Use bash_escalated directly for managed codex-stage launches",
+      "Use bash_escalated only for effects that require approval",
     );
 
     await runtime.pi.emitSessionShutdown();

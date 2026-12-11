@@ -52,7 +52,7 @@ const makeConfig = (home: string): HarnessConfig => ({
 });
 
 const writeAgents = async (home: string, names: string[]): Promise<void> => {
-  const agentsDirectory = resolvePaths(home).claudeAgentsDir;
+  const agentsDirectory = resolvePaths(home).piAgentsDir;
   await fs.mkdir(agentsDirectory, { recursive: true });
   await Promise.all(
     names.map((name) =>
@@ -355,7 +355,12 @@ describe("pi-harness workflow", () => {
         ? { text: "finding-one" }
         : { text: "finding-two" },
     );
-    const pi = createFakePi({ cwd: home, sessionId: "workflow-parent" });
+    const pi = createFakePi({
+      cwd: home,
+      sessionId: "workflow-parent",
+      model: { provider: "openai-codex", id: "gpt-6.3-astra" },
+    });
+    pi.getThinkingLevel = () => "xhigh";
     const registry = new ChildRunRegistry();
     const childRuns = { registry, ensureVisible() {} };
     setupWorkflow(pi, makeConfig(home), {
@@ -370,7 +375,7 @@ describe("pi-harness workflow", () => {
           {
             mode: "fanout",
             tasks: [
-              { agentType: "codex-reviewer", task: "lens one" },
+              { agentType: "codex-reviewer", task: "lens one", effort: "low" },
               { agentType: "codex-reviewer", task: "lens two" },
             ],
           },
@@ -385,7 +390,17 @@ describe("pi-harness workflow", () => {
     for (const record of records) {
       expect(record.command).toBe("pi");
       expect(record.options.env.PI_HARNESS_CHILD).toBe("1");
-      expect(record.options.env.PI_HARNESS_RESTRICTED_TOOLS).toBe("0");
+      expect(record.options.env.PI_HARNESS_RESTRICTED_TOOLS).toBe("1");
+      expect(record.args).toContain("--no-mcp");
+      expect(record.args[record.args.indexOf("--model") + 1]).toBe(
+        "openai-codex/gpt-6.3-astra",
+      );
+      expect(record.args[record.args.indexOf("--thinking") + 1]).toBe(
+        record.taskArg.includes("lens one") ? "low" : "xhigh",
+      );
+      expect(record.args[record.args.indexOf("--tools") + 1]).toBe(
+        "read,grep,find,ls,hearth_graph",
+      );
       expect(record.options.cwd).toBe(canonicalHome);
     }
     expect(text).toContain("2/2");
@@ -394,6 +409,57 @@ describe("pi-harness workflow", () => {
     expect(details.succeeded).toBe(2);
     expect(details.total).toBe(2);
     registry.dispose();
+  });
+
+  test("preflights all effort values before starting a workflow", async () => {
+    const home = await makeTempDirectory("pi-workflow-effort");
+    await writeAgents(home, ["codex-reviewer"]);
+    const pi = createFakePi({ cwd: home });
+    const { records, spawnFn } = makeSpawnFn(() => ({ text: "ok" }));
+    setupWorkflow(pi, makeConfig(home), { spawnFn });
+    const tool = findWorkflowTool(pi.tools);
+    expect(tool.promptGuidelines?.join(" ")).toContain(
+      "set effort by difficulty",
+    );
+    const stages = ["low", "unknown"].map((effort) => ({
+      mode: "single",
+      tasks: [{ agentType: "codex-reviewer", task: "inspect", effort }],
+    }));
+    await expect(executeTool(tool, { stages }, pi.ctx)).rejects.toThrow(
+      "stages[1].tasks[0].effort",
+    );
+    expect(records).toHaveLength(0);
+  });
+
+  test("includes the validated write scope in each native worker assignment", async () => {
+    const home = await makeTempDirectory("pi-workflow-scopes");
+    await writeAgents(home, ["codex-runner"]);
+    const { records, spawnFn } = makeSpawnFn(() => ({ text: "ok" }));
+    const pi = createFakePi({ cwd: home });
+    setupWorkflow(pi, makeConfig(home), { spawnFn });
+    const paths = ["src/a", "src/b"];
+    await executeTool(
+      findWorkflowTool(pi.tools),
+      {
+        stages: [
+          {
+            mode: "fanout",
+            tasks: paths.map((path) => ({
+              agentType: "codex-runner",
+              task: "Implement",
+              writeScope: [path],
+            })),
+          },
+        ],
+      },
+      pi.ctx,
+    );
+    expect(records.map((record) => record.taskArg).sort()).toEqual(
+      paths.map(
+        (path) =>
+          `Task: Assigned write scope: ${JSON.stringify([path])}\nImplement`,
+      ),
+    );
   });
 
   test("runs 32 children concurrently and queues the 33rd", async () => {
@@ -638,7 +704,7 @@ describe("pi-harness workflow", () => {
   test("caps long agent display labels while preserving all 64 structured identities", async () => {
     const home = await makeTempDirectory("pi-workflow-agent-labels");
     const longAgentName = `agent-${"a".repeat(500)}`;
-    const agentsDirectory = resolvePaths(home).claudeAgentsDir;
+    const agentsDirectory = resolvePaths(home).piAgentsDir;
     await fs.mkdir(agentsDirectory, { recursive: true });
     await fs.writeFile(
       join(agentsDirectory, "long-agent.md"),

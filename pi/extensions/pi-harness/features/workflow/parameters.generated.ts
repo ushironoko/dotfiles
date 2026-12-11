@@ -25,6 +25,19 @@ export const WorkflowParameters = {
                   type: "string",
                   description: "Task delegated to the agent",
                 },
+                effort: {
+                  enum: [
+                    "off",
+                    "minimal",
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max",
+                  ],
+                  description:
+                    "Reasoning effort for this task. Choose by difficulty.",
+                },
                 cwd: {
                   type: "string",
                   description: "Working directory (not allowed with isolation)",

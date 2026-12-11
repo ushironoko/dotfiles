@@ -27,6 +27,7 @@ import {
   MAX_CHAIN_DEPTH,
   MAX_PARALLEL_TASKS,
 } from "../extensions/pi-harness/features/subagent/limits";
+import { TaskEffort } from "./effort";
 
 const passthrough = { rest: "passthrough" } as const;
 
@@ -34,6 +35,7 @@ const TaskItemSchema = object(
   {
     agent: pipe(string(), description("Name of the agent to invoke")),
     task: pipe(string(), description("Task to delegate to the agent")),
+    effort: TaskEffort,
     cwd: optional(
       pipe(string(), description("Working directory for the agent process")),
     ),
@@ -48,6 +50,7 @@ const ChainItemSchema = object(
       string(),
       description("Task with an optional {previous} placeholder"),
     ),
+    effort: TaskEffort,
     cwd: optional(
       pipe(string(), description("Working directory for the agent process")),
     ),
@@ -77,6 +80,7 @@ export const SubagentParameters = object(
         description("Tasks to run sequentially"),
       ),
     ),
+    effort: TaskEffort,
     cwd: optional(
       pipe(string(), description("Working directory for single mode")),
     ),

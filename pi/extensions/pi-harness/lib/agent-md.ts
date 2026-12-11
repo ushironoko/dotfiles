@@ -1,19 +1,10 @@
-/**
- * Parser for Claude Code agent definitions (~/.claude/agents/*.md).
- *
- * Frontmatter is a single-level "key: value" block delimited by "---" lines;
- * the rest of the file is the agent's system prompt. Only name/description
- * are required. Optional pi-codex-stage-modes values are a trusted,
- * harness-specific capability declaration and are rejected fail-closed when
- * any mode is unknown or duplicated. The pi model comes from pi-model; the
- * Claude Code model key is ignored so its aliases never reach pi's --model.
- */
-
+// Only pi-model overrides the active session. Legacy model aliases are ignored.
 export interface AgentDefinition {
   name: string;
   description: string;
   tools?: string[];
   model?: string;
+  thinking?: string;
   systemPrompt: string;
 }
 

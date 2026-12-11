@@ -56,14 +56,9 @@ describe("background-agent system prompt", () => {
     expect(systemPrompt).toStartWith(
       "Base system prompt.\n\n## Background agent completion",
     );
-    expect(systemPrompt).toContain(
-      "subagent_status tool may be used for a one-off, non-blocking inspection",
-    );
-    expect(systemPrompt).toContain("never use sleep");
-    expect(systemPrompt).toContain("repeated status checks");
-    expect(systemPrompt).toContain(
-      "Pi delivers completion automatically as a new message",
-    );
+    expect(systemPrompt).toContain("subagent_status only for a one-off check");
+    expect(systemPrompt).toContain("Never poll or sleep");
+    expect(systemPrompt).toContain("results automatically");
     expect(systemPrompt).toContain("return control to Pi");
 
     await runtime.emit("session_shutdown", { type: "session_shutdown" });

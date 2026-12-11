@@ -154,7 +154,7 @@ const assistantEvent = (
   })}\n`;
 
 const writeAgent = async (home: string, name = "worker"): Promise<void> => {
-  const agentsDirectory = resolvePaths(home).claudeAgentsDir;
+  const agentsDirectory = resolvePaths(home).piAgentsDir;
   await fs.mkdir(agentsDirectory, { recursive: true });
   await fs.writeFile(
     join(agentsDirectory, `${name}.md`),
@@ -287,6 +287,17 @@ describe("pi-harness subagent", () => {
     ]);
   });
 
+  test("a misconfigured scout cannot fall back to write tools or block other agents", async () => {
+    const home = await makeTempDirectory("pi-scout-tools");
+    await writeAgent(home, "worker");
+    const dir = resolvePaths(home).piAgentsDir;
+    await fs.writeFile(
+      join(dir, "scout.md"),
+      "---\nname: scout\ndescription: test\ntools: bash, edit\n---\nScout",
+    );
+    expect(loadAgents(dir).map((agent) => agent.name)).toEqual(["worker"]);
+  });
+
   test("returns an empty agent list for a missing directory", async () => {
     const directory = await makeTempDirectory("pi-agent-missing");
     expect(loadAgents(join(directory, "missing"))).toEqual([]);
@@ -312,7 +323,7 @@ describe("pi-harness subagent", () => {
 
   test("spawns pi with agent flags, child env, and prompt file", async () => {
     const home = await makeTempDirectory("pi-subagent-spawn");
-    const agentsDirectory = resolvePaths(home).claudeAgentsDir;
+    const agentsDirectory = resolvePaths(home).piAgentsDir;
     await fs.mkdir(agentsDirectory, { recursive: true });
     await fs.writeFile(
       join(agentsDirectory, "reviewer.md"),
@@ -342,7 +353,11 @@ describe("pi-harness subagent", () => {
       });
       return controller.process;
     };
-    const pi = createFakePi({ cwd: home, sessionId: "parent-session" });
+    const pi = createFakePi({
+      cwd: home,
+      sessionId: "parent-session",
+      model: { provider: "openai-codex", id: "gpt-6.3-astra" },
+    });
     const registry = new ChildRunRegistry();
     const childRuns = { registry, ensureVisible() {} };
     setupSubagent(pi, makeConfig(home), {
@@ -360,6 +375,8 @@ describe("pi-harness subagent", () => {
     expect(recordedArgs).toContain("-p");
     expect(recordedArgs).toContain("--append-system-prompt");
     expect(recordedArgs).toContain("openai-codex/gpt-5.4-mini");
+    expect(recordedArgs).not.toContain("openai-codex/gpt-6.3-astra");
+    expect(recordedArgs).not.toContain("--thinking");
     expect(recordedArgs).toContain("read,grep,hearth_graph");
     expect(recordedEnv.PI_HARNESS_CHILD).toBe("1");
     expect(recordedEnv.PI_HARNESS_RESTRICTED_TOOLS).toBe("1");
@@ -369,9 +386,162 @@ describe("pi-harness subagent", () => {
     registry.dispose();
   });
 
+  test("runs the local scout directly on the parent model without shell access", async () => {
+    const home = await makeTempDirectory("pi-native-scout");
+    const dir = resolvePaths(home).piAgentsDir;
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      join(dir, "scout.md"),
+      [
+        "---",
+        "name: scout",
+        "description: Read source",
+        "tools: read, grep, bash",
+        "model: old-default",
+        "---",
+        "Inspect the files.",
+      ].join("\n"),
+    );
+    const pi = createFakePi({
+      cwd: home,
+      model: { provider: "openai-codex", id: "gpt-6.3-astra" },
+    });
+    pi.getThinkingLevel = () => "xhigh";
+    const launches: string[][] = [];
+    setupSubagent(pi, makeConfig(home), {
+      spawnFn(command, args) {
+        launches.push([command, ...args]);
+        const controller = createFakeProcess();
+        queueMicrotask(() => {
+          controller.emitStdout(assistantEvent("done"));
+          controller.close();
+        });
+        return controller.process;
+      },
+    });
+    const [tool] = pi.tools;
+    expect(tool.description).toContain("scout");
+    await executeTool(
+      tool,
+      { agent: "scout", task: "Locate the entry point" },
+      pi.ctx,
+    );
+    expect(launches).toHaveLength(1);
+    const [args] = launches;
+    expect(args[0]).toBe("pi");
+    expect(args[args.indexOf("--model") + 1]).toBe(
+      "openai-codex/gpt-6.3-astra",
+    );
+    expect(args[args.indexOf("--thinking") + 1]).toBe("xhigh");
+    expect(args[args.indexOf("--tools") + 1]).toBe("read,grep");
+    expect(args).toContain("--no-mcp");
+  });
+
+  test("isolates effort overrides for single, parallel and chained calls to one agent", async () => {
+    const home = await makeTempDirectory("pi-child-effort");
+    await writeAgent(home, "scout");
+    const pi = createFakePi({
+      cwd: home,
+      model: { provider: "openai-codex", id: "gpt-6.3-astra" },
+    });
+    pi.getThinkingLevel = () => "xhigh";
+    const launches = new Map<string, string>();
+    setupSubagent(pi, makeConfig(home), {
+      spawnFn(_command, args) {
+        expect(args.filter((arg) => arg === "--thinking")).toHaveLength(1);
+        expect(args[args.indexOf("--model") + 1]).toBe(
+          "openai-codex/gpt-6.3-astra",
+        );
+        launches.set(args.at(-1) ?? "", args[args.indexOf("--thinking") + 1]);
+        const controller = createFakeProcess();
+        queueMicrotask(() => {
+          controller.emitStdout(assistantEvent("found"));
+          controller.close();
+        });
+        return controller.process;
+      },
+    });
+    const [tool] = pi.tools;
+    expect(tool.promptGuidelines?.join(" ")).toContain(
+      "set effort by difficulty",
+    );
+    const agent = "scout";
+    await executeTool(tool, { agent, task: "lookup", effort: "low" }, pi.ctx);
+    await executeTool(
+      tool,
+      {
+        tasks: [
+          { agent, task: "trace", effort: "high" },
+          { agent, task: "summary", effort: "medium" },
+          { agent, task: "default" },
+        ],
+      },
+      pi.ctx,
+    );
+    await executeTool(
+      tool,
+      {
+        effort: "medium",
+        chain: [
+          { agent, task: "collect", effort: "low" },
+          { agent, task: "check {previous}" },
+        ],
+      },
+      pi.ctx,
+    );
+    expect(Object.fromEntries(launches)).toEqual({
+      "Task: lookup": "low",
+      "Task: trace": "high",
+      "Task: summary": "medium",
+      "Task: default": "xhigh",
+      "Task: collect": "low",
+      "Task: check found": "medium",
+    });
+    expect(pi.getThinkingLevel()).toBe("xhigh");
+    await expect(
+      executeTool(
+        tool,
+        {
+          chain: [
+            { agent, task: "never" },
+            { agent, task: "invalid", effort: "bad" },
+          ],
+        },
+        pi.ctx,
+      ),
+    ).rejects.toThrow("effort");
+    expect(launches.has("Task: never")).toBe(false);
+  });
+
+  test("requires the workflow guard for prototypes and parallel writers", async () => {
+    const home = await makeTempDirectory("pi-native-write-boundaries");
+    for (const role of ["codex-poc", "codex-runner"])
+      await writeAgent(home, role);
+    const pi = createFakePi({ cwd: home });
+    setupSubagent(pi, makeConfig(home), {
+      spawnFn: () => {
+        throw new Error("unexpected launch");
+      },
+    });
+    await expect(
+      executeTool(
+        pi.tools[0],
+        { agent: "codex-poc", task: "prototype" },
+        pi.ctx,
+      ),
+    ).rejects.toThrow("isolation");
+    await expect(
+      executeTool(
+        pi.tools[0],
+        { tasks: ["a", "b"].map((task) => ({ agent: "codex-runner", task })) },
+        pi.ctx,
+      ),
+    ).rejects.toThrow("writeScope");
+  });
+
   test("runs 32 parallel child processes and queues overflow", async () => {
     const home = await makeTempDirectory("pi-subagent-concurrency");
-    const agentsDirectory = resolvePaths(home).claudeAgentsDir;
+    const agentsDirectory = resolvePaths(home).piAgentsDir;
     await fs.mkdir(agentsDirectory, { recursive: true });
     await fs.writeFile(
       join(agentsDirectory, "worker.md"),

@@ -504,7 +504,7 @@ const writeAgent = async (
   home: string,
   names: readonly string[] = ["worker"],
 ): Promise<void> => {
-  const dir = resolvePaths(home).claudeAgentsDir;
+  const dir = resolvePaths(home).piAgentsDir;
   await fs.mkdir(dir, { recursive: true });
   for (const name of names) {
     await fs.writeFile(

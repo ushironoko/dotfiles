@@ -1,3 +1,4 @@
+import { addPromptSection } from "../../lib/prompt-section";
 import type { CtxLike, PiLike } from "../../lib/pi-like";
 import type { AgentMemoryRegistry } from "../agent-memory/registry";
 import { BitIssueCli } from "../bit-issues/cli";
@@ -31,7 +32,8 @@ interface RuntimeToolResultEvent {
 }
 
 interface RuntimeBeforeAgentStartEvent {
-  systemPrompt?: unknown;
+  systemPrompt?: string;
+  systemPromptOptions?: Record<string, unknown>;
 }
 
 interface RuntimePiLike {
@@ -100,12 +102,7 @@ interface ExternalWriterLease {
 
 const BACKGROUND_AGENT_SYSTEM_PROMPT = `## Background agent completion
 
-The subagent and workflow tools run child agents asynchronously. The subagent_status tool may be used for a one-off, non-blocking inspection when current progress is needed. After a background invocation is accepted, never use sleep, shell polling, repeated status checks, or any other blocking or waiting call to wait for it. Pi delivers completion automatically as a new message and starts the continuation turn. Continue only work that is independent of the child; otherwise end the current response and return control to Pi.`;
-
-const appendBackgroundAgentSystemPrompt = (systemPrompt: string): string =>
-  systemPrompt === ""
-    ? BACKGROUND_AGENT_SYSTEM_PROMPT
-    : `${systemPrompt}\n\n${BACKGROUND_AGENT_SYSTEM_PROMPT}`;
+Pi delivers subagent and workflow results automatically. Use subagent_status only for a one-off check. Never poll or sleep. Continue independent work or return control to Pi.`;
 
 export interface ChildRunsIntegration {
   registry: ChildRunRegistry;
@@ -429,10 +426,11 @@ const setupChildRuns = (
     if (background === undefined) return undefined;
 
     const event = rawEvent as RuntimeBeforeAgentStartEvent;
-    if (typeof event.systemPrompt !== "string") return undefined;
-    return {
-      systemPrompt: appendBackgroundAgentSystemPrompt(event.systemPrompt),
-    };
+    return addPromptSection(
+      event,
+      "background_agents",
+      BACKGROUND_AGENT_SYSTEM_PROMPT,
+    );
   });
   runtime.on("agent_start", () => background?.markAgentStarted());
   runtime.on("agent_settled", (_event, ctx) => {

@@ -16,6 +16,11 @@ export const SubagentParameters = {
             type: "string",
             description: "Task to delegate to the agent",
           },
+          effort: {
+            enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+            description:
+              "Reasoning effort for this task. Choose by difficulty.",
+          },
           cwd: {
             type: "string",
             description: "Working directory for the agent process",
@@ -37,6 +42,11 @@ export const SubagentParameters = {
             type: "string",
             description: "Task with an optional {previous} placeholder",
           },
+          effort: {
+            enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+            description:
+              "Reasoning effort for this task. Choose by difficulty.",
+          },
           cwd: {
             type: "string",
             description: "Working directory for the agent process",
@@ -47,6 +57,10 @@ export const SubagentParameters = {
       },
       maxItems: 8,
       description: "Tasks to run sequentially",
+    },
+    effort: {
+      enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+      description: "Reasoning effort for this task. Choose by difficulty.",
     },
     cwd: { type: "string", description: "Working directory for single mode" },
   },

@@ -1,3 +1,5 @@
+import { createSdkExtensionRunner } from "./sdk-extension-runner";
+import setupChildRuns from "../../pi/extensions/pi-harness/features/child-runs/index";
 import { describe, expect, test } from "bun:test";
 import type { HarnessConfig } from "../../pi/extensions/pi-harness/config";
 import setupAgentMemory, {
@@ -381,7 +383,41 @@ describe("agent-memory pi feature", () => {
     ]);
   });
 
-  test("injects role-specific proactive stewardship guidance idempotently", async () => {
+  test("preserves dynamic tool guidance while adding memory and child instructions", async () => {
+    const cwd = process.cwd();
+    const sdk = await createSdkExtensionRunner(
+      [
+        (api) => {
+          setupChildRuns(api);
+          setupAgentMemory(api, config(), {
+            cli: dataSource(aggregate([])),
+            cwd: "/repo",
+          });
+        },
+      ],
+      cwd,
+    );
+    const { systemPromptOptions: options } =
+      await sdk.runner.emitBeforeAgentStart(
+        { messageType: "user", prompt: "review" },
+        {
+          cwd,
+          selectedTools: ["read"],
+          toolGuidelines: { read: ["Use this reader"] },
+        },
+      );
+    expect(sdk.errors).toEqual([]);
+    expect(options.forceSystemPrompt).toBeUndefined();
+    expect(options.sections.project_memory).toContain(
+      AGENT_MEMORY_PARENT_GUIDANCE,
+    );
+    expect(options.sections.background_agents).toContain(
+      "results automatically",
+    );
+    expect(options.toolGuidelines.read).toEqual(["Use this reader"]);
+  });
+
+  test("injects role-specific memory guidance idempotently", async () => {
     const parent = createFakePi({ cwd: "/repo", sessionId: "parent-guidance" });
     setupAgentMemory(parent, config(), {
       cli: dataSource(aggregate([])),
@@ -397,17 +433,8 @@ describe("agent-memory pi feature", () => {
     expect(parentPrompt).toContain(AGENT_MEMORY_SYSTEM_GUIDANCE);
     expect(parentPrompt).toContain(AGENT_MEMORY_PARENT_GUIDANCE);
     expect(parentPrompt).not.toContain(AGENT_MEMORY_CHILD_GUIDANCE);
-    for (const clause of [
-      "proactively evaluate durable-memory candidates",
-      "before completing a task",
-      "taking a checkpoint",
-      "A checkpoint does not require a write",
-      "recall the merged index and any likely existing entry",
-      "update it without asking merely for confirmation",
-      "verify it or leave it unsaved",
-    ]) {
-      expect(parentPrompt).toContain(clause);
-    }
+    expect(parentPrompt).toContain("recall relevant entries");
+    expect(parentPrompt).not.toContain("before completing a task");
 
     const repeatedParent = await parent.emitBeforeAgentStart({
       type: "before_agent_start",
@@ -439,14 +466,7 @@ describe("agent-memory pi feature", () => {
     expect(childPrompt).toContain(AGENT_MEMORY_SYSTEM_GUIDANCE);
     expect(childPrompt).toContain(AGENT_MEMORY_CHILD_GUIDANCE);
     expect(childPrompt).not.toContain(AGENT_MEMORY_PARENT_GUIDANCE);
-    for (const clause of [
-      "can recall but cannot update project memory",
-      "proposed path, description, content, and supporting evidence",
-      "Do not attempt a shell workaround",
-      "transient task state",
-    ]) {
-      expect(childPrompt).toContain(clause);
-    }
+    expect(childPrompt).toContain("cannot update project memory");
   });
 
   test("injects a bounded data-only index once per active session branch", async () => {

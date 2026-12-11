@@ -17,7 +17,7 @@ import { createLogger } from "../../src/utils/logger";
 const ROOT = resolve(import.meta.dir, "../..");
 
 describe("portable engineering skill deployment", () => {
-  test("keeps engineering in Claude and Pi only and preserves runtime state", async () => {
+  test("keeps engineering in Claude only and preserves runtime state", async () => {
     const home = await mkdtemp(join(tmpdir(), "engineering-deploy-"));
     const manager = createSymlinkManager(createLogger(false, false));
     const targets = [
@@ -64,25 +64,26 @@ describe("portable engineering skill deployment", () => {
       await expect(
         lstat(join(home, ".agents/skills/engineering")),
       ).rejects.toMatchObject({ code: "ENOENT" });
-      for (const parent of [".claude", ".pi/agent"]) {
-        const skill = join(home, parent, "skills/engineering");
-        expect(await realpath(skill)).toBe(source);
-        expect(await readFile(join(skill, "SKILL.md"), "utf8")).toBe(
-          await readFile(join(source, "SKILL.md"), "utf8"),
+      await expect(
+        lstat(join(home, ".pi/agent/skills/engineering")),
+      ).rejects.toMatchObject({ code: "ENOENT" });
+      const skill = join(home, ".claude", "skills/engineering");
+      expect(await realpath(skill)).toBe(source);
+      expect(await readFile(join(skill, "SKILL.md"), "utf8")).toBe(
+        await readFile(join(source, "SKILL.md"), "utf8"),
+      );
+      for (const name of [
+        "investigation",
+        "build",
+        "measurement",
+        "verification",
+        "sources",
+      ]) {
+        const reference = await readFile(
+          join(skill, `references/${name}.md`),
+          "utf8",
         );
-        for (const name of [
-          "investigation",
-          "build",
-          "measurement",
-          "verification",
-          "sources",
-        ]) {
-          const reference = await readFile(
-            join(skill, `references/${name}.md`),
-            "utf8",
-          );
-          expect(reference.length).toBeGreaterThan(0);
-        }
+        expect(reference.length).toBeGreaterThan(0);
       }
     } finally {
       await rm(home, { recursive: true, force: true });

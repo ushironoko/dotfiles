@@ -21,16 +21,6 @@ const sharedAgentSkills = [
   "write-session",
 ] as const;
 
-// Pi installs its own session skills.
-const piForkedSkills = [
-  "restoring-session",
-  "smart-compact",
-  "write-session",
-] as const;
-
-// Pi-only skills that do not shadow a shared harness skill.
-const piOnlySkills = ["project-memory"] as const;
-
 export default defineConfig({
   mappings: [
     {
@@ -124,11 +114,15 @@ export default defineConfig({
       include: sharedAgentSkills,
     },
     {
-      // Replace Pi's built-in prompt with the curated global prompt. Publish
-      // only the child file so machine-local auth and sessions stay intact.
-      source: "./pi/SYSTEM.md",
-      target: "~/.pi/agent/SYSTEM.md",
+      source: "./pi/instructions.md",
+      target: "~/.pi/agent/AGENTS.md",
       type: "file",
+    },
+    {
+      source: "./pi/agents",
+      target: "~/.pi/agent/agents",
+      type: "selective",
+      include: ["codex-poc.md", "codex-reviewer.md", "codex-runner.md"],
     },
     {
       // Pi rewrites this live file at runtime. The pi-scrub Git clean filter
@@ -205,12 +199,7 @@ export default defineConfig({
       source: "./pi/skills",
       target: "~/.pi/agent/skills",
       type: "selective",
-      include: [...piForkedSkills, ...piOnlySkills],
-    },
-    {
-      source: "./claude/.claude/skills/engineering",
-      target: "~/.pi/agent/skills/engineering",
-      type: "directory",
+      include: ["restoring-session", "write-session", "project-memory"],
     },
     {
       source: "./claude/.claude/skills/rex",
