@@ -28,7 +28,12 @@ const RETIRED_SKILLS = [
   "permission-audit-analysis",
   "start-work",
 ];
-const SHARED_SKILLS = ["html-to-svg", "restoring-session", "write-session"];
+const SHARED_SKILLS = [
+  "html-to-svg",
+  "restoring-session",
+  "rex-find-agent",
+  "write-session",
+];
 
 describe("maintained harness resources", () => {
   test("keeps Claude lifecycle adapters after retiring quality checks", () => {

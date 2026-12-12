@@ -43,29 +43,34 @@ describe("Pi skill installation", () => {
     }
   });
 
-  test("links the Claude Rex skill directly into Pi's skill directory", async () => {
-    const home = await mkdtemp(join(tmpdir(), "pi-rex-skill-"));
-    try {
-      const target = join(home, ".pi/agent/skills/rex");
-      const manager = createSymlinkManager(createLogger(false, false));
-      for (const mapping of config.mappings.filter(
-        ({ target }) => target === "~/.pi/agent/skills/rex",
-      )) {
-        await manager.createFromMapping({
-          ...mapping,
-          source: resolve(ROOT, mapping.source),
-          target,
-        });
+  test.each(["rex", "rex-find-agent"])(
+    "links the shared %s skill directly into Pi's skill directory",
+    async (skill) => {
+      const home = await mkdtemp(join(tmpdir(), "pi-rex-skill-"));
+      try {
+        const target = join(home, ".pi/agent/skills", skill);
+        const manager = createSymlinkManager(createLogger(false, false));
+        for (const mapping of config.mappings.filter(
+          ({ target }) => target === `~/.pi/agent/skills/${skill}`,
+        )) {
+          await manager.createFromMapping({
+            ...mapping,
+            source: resolve(ROOT, mapping.source),
+            target,
+          });
+        }
+        expect(await realpath(join(target, "SKILL.md"))).toBe(
+          await realpath(
+            resolve(ROOT, "claude/.claude/skills", skill, "SKILL.md"),
+          ),
+        );
+      } finally {
+        await rm(home, { recursive: true, force: true });
       }
-      expect(await realpath(join(target, "SKILL.md"))).toBe(
-        await realpath(resolve(ROOT, "claude/.claude/skills/rex/SKILL.md")),
-      );
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
-  test("preserves shared Claude/Codex skills without exposing them to Pi", () => {
+  test("keeps Pi's handoff skills separate from the Claude/Codex versions", () => {
     const mapping = config.mappings.find(
       ({ target }) => target === "~/.agents/skills",
     );
