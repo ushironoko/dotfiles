@@ -18,5 +18,6 @@
   ],
   "packages": [
     "git:github.com/zacbemis/pi-antigravity-acp-provider@9fa9cc7d4ffa2ac9b2177d6dcf72a8b87c30f4f1"
-  ]
+  ],
+  "radiusIntroShown": false
 }
