@@ -137,19 +137,19 @@ export const discoverSandboxGitProject = async (
     const { top, gitDir } = identity;
     if (top !== root || identity.commonDir !== commonDir)
       throw new Error("Git worktree identity mismatch");
-    const config = [
+    const protectedPaths = [
+      join(root, ".git"),
       join(gitDir, "config.worktree"),
       join(gitDir, "config.worktree.lock"),
     ];
-    if (gitDir === commonDir) return config;
+    if (gitDir === commonDir) return protectedPaths;
     if (dirname(gitDir) !== join(commonDir, "worktrees"))
       throw new Error(
         "Linked worktree admin directory is outside the Git worktree registry",
       );
     await worktreeBacklink(gitDir, root);
     return [
-      ...config,
-      join(root, ".git"),
+      ...protectedPaths,
       join(gitDir, "gitdir"),
       join(gitDir, "commondir"),
     ];

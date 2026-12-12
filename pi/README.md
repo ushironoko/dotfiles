@@ -215,10 +215,8 @@ use bounded Git plumbing stdin; the note ref itself is always managed through
 | `memory_update(put\|remove)` | parent only    | Write or tombstone one validated path in the harness-derived writer ref. |
 
 The tools never accept arbitrary refs, object ids, shell fragments, or session
-ids. Direct Bash mutation via `git notes` or `bit notes` is structurally denied
-through wrappers, Git location options, substitutions, and compound shells.
-Read-only `notes list` / `notes show` receive no broad allow and stay on the
-ordinary Bash policy path.
+ids. The memory tools access Git metadata directly. Ordinary sandboxed Bash
+can read the repository's notes but cannot write its Git metadata.
 
 Only save verified knowledge that will help later and is hard to recover.
 The parent checks for duplicates before saving. Children can report candidates
@@ -254,9 +252,11 @@ proxy credentials, and auth sockets are removed before the outer shell starts.
 Initialization, dependency, profile-discovery, provider-attachment, and wrapper
 failures block ordinary Bash; there is no unsandboxed fallback.
 
-The default writable scope is the active verified worktree, its canonical Git
-common directory, and session scratch. The sandbox denies writes to Git's
-shared config and hooks and to each verified worktree's `config.worktree`.
+The default writable scope is the active verified worktree and session scratch.
+The Git common directory and verified worktrees' `.git` entries are read-only
+in ordinary Bash, including after a worktree is added. Use the dedicated
+worktree and memory tools for their respective operations. Other authorized
+Git writes require `bash_escalated`.
 Linked worktrees must have an administrative backlink to their own `.git`
 file before receiving write access. Credential stores are
 denied for reads; harness settings/hooks and agent configuration are denied for
