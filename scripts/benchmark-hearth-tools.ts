@@ -98,7 +98,7 @@ Options:
   --warmup <n>               Warm-up calls per implementation (default: ${DEFAULT_WARMUP_ITERATIONS})
   --read-iterations <n>       Timed read calls per implementation (default: ${DEFAULT_READ_ITERATIONS})
   --grep-iterations <n>       Timed grep calls per implementation (default: ${DEFAULT_GREP_ITERATIONS})
-  --edit-iterations <n>       Timed edit round trips per implementation (default: ${DEFAULT_EDIT_ITERATIONS})
+  --edit-iterations <n>       Edit round trips (default: ${DEFAULT_EDIT_ITERATIONS}; 0: read/grep only)
   --synthetic-files <n>       Synthetic grep corpus file count (default: ${DEFAULT_SYNTHETIC_FILES})
   --synthetic-file-bytes <n>  Approximate bytes per synthetic grep file (default: ${DEFAULT_SYNTHETIC_FILE_BYTES})
   --json                     Emit machine-readable JSON only
@@ -148,7 +148,8 @@ const parseOptions = (argv: string[]): BenchmarkOptions => {
         break;
       }
       case "--edit-iterations": {
-        options.editIterations = positiveInteger(value, argument);
+        options.editIterations =
+          value === "0" ? 0 : positiveInteger(value, argument);
         break;
       }
       case "--synthetic-files": {
@@ -881,7 +882,7 @@ const main = async (): Promise<void> => {
     const comparisons = [
       ...(await benchmarkWorkload(repositoryWorkload, options, rg)),
       ...(await benchmarkWorkload(synthetic.workload, options, rg)),
-      ...(await benchmarkEdits(options)),
+      ...(options.editIterations ? await benchmarkEdits(options) : []),
     ];
     const report = {
       environment: {
@@ -911,9 +912,11 @@ const main = async (): Promise<void> => {
     console.log(
       "\nMedian speedup is baseline median / Hearth median. Setup, corpus generation, and equivalence checks are outside timed regions.",
     );
-    console.log(
-      "Edit rows are the hearth#3 gate: baseline = current pi-orchestrated adapter, Hearth = native editBatchAsync proxy (skipDiff + returnContent + reconstruction); each sample is one A→B→A round trip with ToolResult parity enforced beforehand.",
-    );
+    if (options.editIterations) {
+      console.log(
+        "Edit rows are the hearth#3 gate: baseline = current pi-orchestrated adapter, Hearth = native editBatchAsync proxy (skipDiff + returnContent + reconstruction); each sample is one A→B→A round trip with ToolResult parity enforced beforehand.",
+      );
+    }
   } finally {
     await rm(synthetic.root, { recursive: true, force: true });
   }
