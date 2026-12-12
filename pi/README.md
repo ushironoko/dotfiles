@@ -312,7 +312,7 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
-`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.1` and
+`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.3` and
 constructs one in-process `HearthEngine` per pi process. The same resident
 Engine owns file/walk caches, the warm-shell pool, and the Hearth symbol/module
 graph. Parent pi and every subagent/workflow child have separate resident state;
