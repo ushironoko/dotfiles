@@ -14,6 +14,7 @@ export interface PiToolSettings {
 
 export interface HearthAccessGate {
   shared<T>(operation: () => Promise<T>): Promise<T>;
+  mutate?<T>(operation: () => Promise<T>): Promise<T>;
   exclusive<T>(operation: () => Promise<T>): Promise<T>;
 }
 
@@ -22,7 +23,7 @@ export interface HearthExternalWriterLease {
   complete: Promise<void>;
 }
 
-type AccessMode = "shared" | "exclusive";
+type AccessMode = "shared" | "mutate" | "exclusive";
 
 interface AccessWaiter {
   mode: AccessMode;
@@ -34,19 +35,25 @@ interface AccessWaiter {
 /**
  * A fair process-local shared/exclusive gate around one resident Engine.
  *
- * File-backed tools may overlap. Bash and explicit invalidation wait for every
+ * Reads overlap reads. Mutations overlap other mutations (Pi queues each
+ * target separately), but not readers: in-place writes can expose partial
+ * bytes to a cold read. Bash and explicit invalidation wait for every
  * active file operation, then keep later operations out until cache clearing is
  * complete. FIFO admission prevents a stream of reads from starving Bash.
  */
 export class HearthEngineGate implements HearthAccessGate {
   private readonly waiters: AccessWaiter[] = [];
-  private activeReaders = 0;
-  private activeWriter = false;
+  private activeCount = 0;
+  private activeMode?: AccessMode;
   private activeExternalWriters = 0;
   private externalWriterInvalidation?: () => unknown;
 
   shared<T>(operation: () => Promise<T>): Promise<T> {
     return this.enqueueExternalWriterSafe("shared", operation);
+  }
+
+  mutate<T>(operation: () => Promise<T>): Promise<T> {
+    return this.enqueueExternalWriterSafe("mutate", operation);
   }
 
   exclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -126,26 +133,18 @@ export class HearthEngineGate implements HearthAccessGate {
   }
 
   private drain(): void {
-    if (this.activeWriter) return;
-    const [first] = this.waiters;
-    if (first === undefined) return;
-
-    if (first.mode === "exclusive") {
-      if (this.activeReaders > 0) return;
+    while (this.waiters.length > 0) {
+      const [next] = this.waiters;
+      if (
+        this.activeCount &&
+        (next.mode === "exclusive" || this.activeMode !== next.mode)
+      )
+        return;
       this.waiters.shift();
-      this.activeWriter = true;
-      this.start(first, () => {
-        this.activeWriter = false;
-      });
-      return;
-    }
-
-    while (this.waiters[0]?.mode === "shared" && !this.activeWriter) {
-      const waiter = this.waiters.shift();
-      if (waiter === undefined) break;
-      this.activeReaders += 1;
-      this.start(waiter, () => {
-        this.activeReaders -= 1;
+      this.activeMode = next.mode;
+      this.activeCount++;
+      this.start(next, () => {
+        this.activeCount--;
       });
     }
   }

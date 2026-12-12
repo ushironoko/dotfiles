@@ -7,7 +7,7 @@
       "dependencies": {
         "@anthropic-ai/sandbox-runtime": "0.0.83",
         "@clack/prompts": "0.11.0",
-        "@hearthdev/napi": "0.3.3",
+        "@hearthdev/napi": "0.3.4",
         "@ox-content/napi": "3.8.2",
         "@resvg/resvg-js": "2.6.2",
         "c12": "3.2.0",
@@ -162,15 +162,15 @@
 
     "@google/genai": ["@google/genai@3.6.1", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="],
 
-    "@hearthdev/napi": ["@hearthdev/napi@0.3.3", "", { "optionalDependencies": { "@hearthdev/napi-darwin-arm64": "0.3.3", "@hearthdev/napi-darwin-x64": "0.3.3", "@hearthdev/napi-linux-arm64-gnu": "0.3.3", "@hearthdev/napi-linux-x64-gnu": "0.3.3" } }, "sha512-KqXVNF5ftKkWK2KaFlrUmEgzGaLMRnN+PpOfJun4d2JJ4p96LfwRpYOAnu5fgYTaRtayaZIgpotobi2wJb9Smw=="],
+    "@hearthdev/napi": ["@hearthdev/napi@0.3.4", "", { "optionalDependencies": { "@hearthdev/napi-darwin-arm64": "0.3.4", "@hearthdev/napi-darwin-x64": "0.3.4", "@hearthdev/napi-linux-arm64-gnu": "0.3.4", "@hearthdev/napi-linux-x64-gnu": "0.3.4" } }, "sha512-TCxXMRlREnlqyPY2y8wMbA/gG/2JCAkWcFtnUVU868wqTacgXbnn02GG8PnBMrrb+MBoifj2NCpIj1g/XOD/1A=="],
 
-    "@hearthdev/napi-darwin-arm64": ["@hearthdev/napi-darwin-arm64@0.3.3", "", { "os": "darwin", "cpu": "arm64" }, "sha512-zjg0xXVkyEcOc1uuRTmJuynHaINvGzpciej8zDchtQ1NViDxQRHe5kdAdvYbbKNz4A1S4ubp5NaVEcoYAxSimw=="],
+    "@hearthdev/napi-darwin-arm64": ["@hearthdev/napi-darwin-arm64@0.3.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-Ri0zkhrDaEqS79XygVpHMs18+ecY7efy0v/e1Do0Mbdv66xTWK39pPj1RvD66lgjvU37iKdIZTX54raZFItsrQ=="],
 
-    "@hearthdev/napi-darwin-x64": ["@hearthdev/napi-darwin-x64@0.3.3", "", { "os": "darwin", "cpu": "x64" }, "sha512-oD4UccHbaKDZnCQZjLTKf242DMoWxsWvNXqu3cVcN7HS1WOrtzfqT23aUBmra+mhvCSkS1uuOA9J0AE0rvHIMQ=="],
+    "@hearthdev/napi-darwin-x64": ["@hearthdev/napi-darwin-x64@0.3.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-ucaUGEsDA8VApmEXcudVcm8ac9hO2fa3OAFAB5Mj/Wvy/hCncGJmjlXpQ2mA8IcF3IFCsKjIDYiBelv8gN/c1A=="],
 
-    "@hearthdev/napi-linux-arm64-gnu": ["@hearthdev/napi-linux-arm64-gnu@0.3.3", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-VHwKQVtJtjjOzgjBNrMlM7GOAxuNPJGlngnfm7MRyLZ7e2litjxVcPkA5fX98to2f4KHftbqB4rRgjaR+XmT6Q=="],
+    "@hearthdev/napi-linux-arm64-gnu": ["@hearthdev/napi-linux-arm64-gnu@0.3.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-yi39m+XjPuQnWgQmMkYB39QtOtayNGXhMm8dd5y+yD2LJQygdHERbiAtaOzqWnwX/o+jIQC7mIhFoKfw90GzCw=="],
 
-    "@hearthdev/napi-linux-x64-gnu": ["@hearthdev/napi-linux-x64-gnu@0.3.3", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-IRbGtVhIWG9ruO3B3Qde7bg0LqGYxMprYcAIQGEKPUl78oFthCmVIs8Ar5VqDAmYcSrWaL9P4k7XR7Am+UZCLw=="],
+    "@hearthdev/napi-linux-x64-gnu": ["@hearthdev/napi-linux-x64-gnu@0.3.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-UlAifA/5bm4+9CLOMzWgd681QSCzwYIWcit14H5B4bhHStv6meXIxAdlU/HhZnbtb6vWP5oMwO2a//RYy8l5AQ=="],
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 

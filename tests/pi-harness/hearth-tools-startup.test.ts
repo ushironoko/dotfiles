@@ -251,6 +251,33 @@ describe("Hearth Engine access gate", () => {
     expect(FakeEngine.clearCount).toBe(1);
   });
 
+  test("groups file mutations but never overlaps them with a cold reader", async () => {
+    const gate = new HearthEngineGate();
+    const order: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = gate.mutate(async () => {
+      order.push("write");
+      await held;
+    });
+    const second = gate.mutate(async () => {
+      order.push("edit");
+    });
+    const read = gate.shared(async () => {
+      order.push("read");
+    });
+    const later = gate.mutate(async () => {
+      order.push("later");
+    });
+    await second;
+    expect(order).toEqual(["write", "edit"]);
+    release();
+    await Promise.all([first, read, later]);
+    expect(order).toEqual(["write", "edit", "read", "later"]);
+  });
+
   test("an exclusive operation waits for readers and blocks later readers", async () => {
     const gate = new HearthEngineGate();
     const order: string[] = [];
@@ -714,6 +741,14 @@ describe("hearth-tools startup", () => {
       message: {
         role: "custom",
         customType: "pi-harness/child-run-completion",
+      },
+    });
+    expect(FakeEngine.clearCount).toBe(3);
+    await fake.emit("message_start", {
+      message: {
+        role: "custom",
+        customType: "pi-harness/child-run-completion",
+        details: { sharedHearth: true },
       },
     });
     expect(FakeEngine.clearCount).toBe(3);

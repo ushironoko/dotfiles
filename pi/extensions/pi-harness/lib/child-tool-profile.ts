@@ -8,6 +8,7 @@ const RESTRICTED_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "edit",
   "bash",
   "grep",
+  "find",
 ]);
 
 const usesRestrictedChildTools = (

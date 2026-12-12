@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import type { PiLike } from "../../lib/pi-like";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AgentDefinition } from "../../lib/agent-md";
 import { sanitizeChildEnv } from "../../lib/child-env";
@@ -45,8 +46,8 @@ interface ReadableLike {
 }
 
 interface SpawnedProcess {
-  stdout: ReadableLike;
-  stderr: ReadableLike;
+  stdout: ReadableLike | null;
+  stderr: ReadableLike | null;
   on(
     event: "close",
     listener: (code: number | null, signal: NodeJS.Signals | null) => void,
@@ -61,7 +62,8 @@ interface SpawnLaunchOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   shell: false;
-  stdio: ["ignore", "pipe", "pipe"];
+  stdio: ["ignore", "pipe", "pipe"] | ["ignore", "pipe", "pipe", "ipc"];
+  serialization?: "advanced";
   // Own process group so aborting can SIGKILL the whole tree (a pi child may
   // spawn grandchildren that ignore SIGTERM); kill(-pid) reaps them.
   detached: true;
@@ -91,8 +93,45 @@ type SpawnFunction = (
   options: SpawnLaunchOptions,
 ) => SpawnedProcess;
 
+interface HearthHost {
+  attach(child: ChildProcess, cwd: string, tools: readonly string[]): void;
+  exclusive<T>(operation: () => Promise<T>): Promise<T>;
+}
+
+// Only waive the external-writer lease when the whole invocation uses known
+// profiles. Unknown tools (or the unrestricted default) can mutate out of band.
+const sharedTools = new Set([
+  "read",
+  "write",
+  "edit",
+  "grep",
+  "find",
+  "ls",
+  "hearth_graph",
+  "bash",
+]);
+export const requestHearthHost = (
+  pi: PiLike,
+  profiles: readonly (readonly string[] | undefined)[],
+): HearthHost | undefined => {
+  if (
+    !profiles.every(
+      (tools) => tools?.length && tools.every((name) => sharedTools.has(name)),
+    )
+  )
+    return;
+  let host: HearthHost | undefined;
+  pi.events?.emit("pi-hearth-tools:child-host:v1", {
+    accept(value: HearthHost) {
+      host = value;
+    },
+  });
+  return host;
+};
+
 interface SpawnAgentOptions {
   cwd: string;
+  hearth?: HearthHost;
   effort?: ChildEffort;
   signal?: AbortSignal;
   /** Harness-owned, non-secret correlation fields for child audit records. */
@@ -228,6 +267,7 @@ const spawnAgent = async (
     if (isAborted(options.signal)) throw new Error("Subagent was aborted");
     args.push(`Task: ${task}`);
 
+    const { hearth } = options;
     const spawnFn = options.spawnFn ?? defaultSpawn;
     const permissionSignalToken = randomUUID();
     const permissionSignal = formatChildPermissionSignal(permissionSignalToken);
@@ -284,6 +324,7 @@ const spawnAgent = async (
               process.env,
               {
                 PI_HARNESS_CHILD: "1",
+                PI_HARNESS_SHARED_HEARTH: hearth ? "1" : undefined,
                 [RESTRICTED_CHILD_TOOLS_ENV]:
                   agent.tools !== undefined && agent.tools.length > 0
                     ? "1"
@@ -298,7 +339,12 @@ const spawnAgent = async (
               { cwd: options.cwd },
             ),
             shell: false,
-            stdio: ["ignore", "pipe", "pipe"],
+            ...(hearth
+              ? {
+                  stdio: ["ignore", "pipe", "pipe", "ipc"] as const,
+                  serialization: "advanced" as const,
+                }
+              : { stdio: ["ignore", "pipe", "pipe"] as const }),
             detached: true,
           });
         } catch (error) {
@@ -437,6 +483,11 @@ const spawnAgent = async (
           unrefTimer(termTimer);
         };
 
+        if (!child.stdout || !child.stderr) {
+          killGroup(child, "SIGKILL");
+          reject(new Error("Missing subagent stdio pipes"));
+          return;
+        }
         child.stdout.on("data", (chunk) => {
           processDecodedChunk(
             typeof chunk === "string"
@@ -488,6 +539,19 @@ const spawnAgent = async (
           settle({ exitCode: 1 });
         });
 
+        if (hearth) {
+          try {
+            hearth.attach(
+              child as ChildProcess,
+              resolvePath(options.cwd),
+              agent.tools ?? [],
+            );
+          } catch (error) {
+            killGroup(child, "SIGKILL");
+            reject(error);
+            return;
+          }
+        }
         if (isAborted(options.signal)) {
           abortHandler();
         } else if (

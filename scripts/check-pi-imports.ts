@@ -48,7 +48,11 @@ const RUNTIME_IMPORTS_BY_ROOT = new Map<string, ReadonlySet<string>>([
   ],
   [
     HEARTH_TOOLS_EXTENSION_ROOT,
-    new Set(["@earendil-works/pi-coding-agent", "@hearthdev/napi"]),
+    new Set([
+      "@earendil-works/pi-coding-agent",
+      "@hearthdev/napi",
+      "@hearthdev/napi/shared.mjs",
+    ]),
   ],
 ]);
 

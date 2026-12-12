@@ -23,7 +23,14 @@ import type {
 import { constants } from "node:fs";
 import { access, open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import {
+  basename,
+  isAbsolute,
+  join,
+  matchesGlob,
+  relative,
+  resolve,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_TIMEOUT_MS } from "./constants";
 import {
@@ -329,6 +336,10 @@ export const createHearthReadTool = (
   return tool;
 };
 
+// A live /reload may still have a v4 gate without a mutation phase.
+const mutate = <T>(gate: HearthAccessGate, operation: () => Promise<T>) =>
+  gate.mutate ? gate.mutate(operation) : gate.exclusive(operation);
+
 export const createHearthWriteDefinition = (
   cwd: string,
   engine: HearthEngine,
@@ -359,7 +370,7 @@ export const createHearthWriteDefinition = (
           },
         },
       });
-      return gate.shared(() =>
+      return mutate(gate, () =>
         delegated.execute(id, params, signal, onUpdate, ctx),
       );
     },
@@ -404,7 +415,7 @@ export const createHearthEditDefinition = (
           },
         },
       });
-      return gate.shared(() =>
+      return mutate(gate, () =>
         delegated.execute(id, input, signal, onUpdate, ctx),
       );
     },
@@ -422,7 +433,7 @@ interface GrepGlob {
   directoryOnly: boolean;
   pattern: string;
   hasSlash: boolean;
-  matcher: Bun.Glob;
+  matcher: { match(path: string): boolean };
 }
 
 const parseGrepGlob = (glob: string | undefined): GrepGlob | undefined => {
@@ -440,7 +451,10 @@ const parseGrepGlob = (glob: string | undefined): GrepGlob | undefined => {
     directoryOnly,
     pattern,
     hasSlash: pattern.includes("/"),
-    matcher: new Bun.Glob(pattern),
+    matcher:
+      typeof Bun === "undefined"
+        ? { match: (path) => matchesGlob(path, pattern) }
+        : new Bun.Glob(pattern),
   };
 };
 

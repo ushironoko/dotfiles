@@ -270,6 +270,36 @@ describe("background child-run manager", () => {
     expect(JSON.stringify(messages[0])).toContain("was aborted");
   });
 
+  test("shared children do not invalidate on admission, settlement or delivery", async () => {
+    let invalidations = 0;
+    const { registry, manager, messages } = runtime({
+      async runExternalWork(operation) {
+        invalidations++;
+        return operation();
+      },
+      onWorkSettled() {
+        invalidations++;
+      },
+    });
+    const started = begin(registry);
+    manager.schedule({
+      invocationId: started.invocationId,
+      toolCallId: "tool-1",
+      source: "subagent",
+      sharedHearth: true,
+      async run() {
+        finishSucceeded(registry, started.runId);
+        return { text: "ok" };
+      },
+    });
+    manager.acknowledgeToolResult("tool-1");
+    await manager.drain(started.invocationId);
+    expect(invalidations).toBe(0);
+    expect(messages[0]?.message).toMatchObject({
+      details: { sharedHearth: true },
+    });
+  });
+
   test("shutdown awaits settlement invalidation even when notification is suppressed", async () => {
     const invalidationStarted = deferred<void>();
     const invalidated = deferred<void>();
