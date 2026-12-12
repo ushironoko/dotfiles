@@ -437,7 +437,9 @@ equivalent outputs before timing, warms each implementation equally, alternates
 AB/BA execution order, and reports median, mean, and p95 latency. The primary speedup
 is baseline median divided by Hearth median; corpus generation and equivalence
 checks are outside timed regions. Use `--json` for machine-readable output and
-`--help` for iteration and corpus-size controls.
+`--help` for iteration and corpus-size controls. Use `--edit-iterations 0` to
+measure only read and grep. The default also checks the experimental native
+edit path against Pi's persisted bytes; a mismatch blocks its timing results.
 
 ## Codex web tools
 
