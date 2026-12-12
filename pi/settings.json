@@ -1,8 +1,8 @@
 {
   "theme": "transparent-dark",
   "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6.2-sol",
-  "defaultThinkingLevel": "xhigh",
+  "defaultModel": "gpt-6.3-astra",
+  "defaultThinkingLevel": "high",
   "transport": "sse",
   "defaultTools": [
     "+grep",
