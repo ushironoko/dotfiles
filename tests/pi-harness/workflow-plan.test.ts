@@ -297,6 +297,23 @@ describe("codex-runner writeScope", () => {
     );
   });
 
+  test("absolute scopes and worktree assignments stay comparable before cwd resolution", () => {
+    expectErrors(
+      plan([
+        fanout([
+          { ...runnerTask(["/**"]), cwd: "/repo/a" },
+          { ...runnerTask(["/repo/src/a.ts"]), cwd: "/repo/b" },
+        ]),
+        fanout([
+          { ...runnerTask(["src/**"]), isolation: "worktree" },
+          { ...runnerTask(["src/a.ts"]), cwd: "/repo/b" },
+        ]),
+      ]),
+      "stages[0]: codex-runner writeScope overlap",
+      "stages[1]: codex-runner writeScope overlap",
+    );
+  });
+
   test("rejects a mix of absolute and relative writeScopes", () => {
     expectErrors(
       plan([

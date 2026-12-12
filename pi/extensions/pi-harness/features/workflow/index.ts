@@ -40,6 +40,7 @@ import {
 } from "../subagent/spawn";
 import { WorkflowParameters } from "./parameters.generated";
 import {
+  validateRunnerScopes,
   validateWorkflowPlan,
   type WorkflowStagePlan,
   type WorkflowTaskPlan,
@@ -102,6 +103,9 @@ const isAborted = (signal: AbortSignal | undefined): boolean =>
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const planError = (errors: string[]): Error =>
+  new Error(capText(`workflow plan rejected:\n- ${errors.join("\n- ")}`));
 
 const isSpawnFailure = (
   result: SpawnResult | SpawnFailure,
@@ -437,13 +441,7 @@ const setupWorkflow = (
       }
 
       const validation = validateWorkflowPlan(params);
-      if (!validation.ok) {
-        throw new Error(
-          capText(
-            `workflow plan rejected:\n- ${validation.errors.join("\n- ")}`,
-          ),
-        );
-      }
+      if (!validation.ok) throw planError(validation.errors);
 
       // Pre-flight the whole roster before any worktree or process side
       // effect: an unknown agent in stage 3 must not leave stages 1-2 ran.
@@ -480,23 +478,44 @@ const setupWorkflow = (
       // identity; a nested distinct repo is rejected). Tasks with no cwd inherit
       // defaultCwd; isolation:"worktree" tasks have no cwd (plan.ts enforces it).
       const validateCwd = options.validateCwd ?? validateCwdWithinRepo;
-      const explicitCwds = [
-        ...new Set(
-          validation.stages.flatMap((stage) =>
-            stage.tasks.flatMap((task) =>
-              task.cwd === undefined ? [] : [task.cwd],
-            ),
-          ),
-        ),
-      ];
-      for (const explicitCwd of explicitCwds) {
-        const boundary = await validateCwd(explicitCwd, workflowRoot);
-        if (isAborted(signal)) throw new Error("Workflow was aborted");
-        if (!boundary.ok) {
-          throw new Error(
-            capText(`workflow cwd rejected: ${boundary.reason ?? explicitCwd}`),
-          );
+      const canonicalCwds = new Map<string, string>();
+      const stageCwds: (string | undefined)[][] = [];
+      const checkScopes = (
+        stageIndex: number,
+        cwds: readonly (string | undefined)[],
+      ) => {
+        const errors: string[] = [];
+        validateRunnerScopes(
+          validation.stages[stageIndex].tasks,
+          `stages[${stageIndex}]`,
+          errors,
+          cwds,
+        );
+        if (errors.length > 0) throw planError(errors);
+      };
+      for (const [stageIndex, stage] of validation.stages.entries()) {
+        const cwds: (string | undefined)[] = [];
+        for (const task of stage.tasks) {
+          if (task.cwd === undefined) {
+            cwds.push(task.isolation === "worktree" ? undefined : workflowRoot);
+            continue;
+          }
+          let cwd = canonicalCwds.get(task.cwd);
+          if (cwd === undefined) {
+            const boundary = await validateCwd(task.cwd, workflowRoot);
+            if (isAborted(signal)) throw new Error("Workflow was aborted");
+            if (!boundary.ok) {
+              throw new Error(
+                capText(`workflow cwd rejected: ${boundary.reason}`),
+              );
+            }
+            cwd = boundary.canonicalCwd;
+            canonicalCwds.set(task.cwd, cwd);
+          }
+          cwds.push(cwd);
         }
+        checkScopes(stageIndex, cwds);
+        stageCwds.push(cwds);
       }
 
       const createWorktree =
@@ -592,7 +611,8 @@ const setupWorkflow = (
             // Provision worktrees sequentially before the stage runs. Persist
             // each path immediately so later provisioning failure or shutdown
             // cannot hide a resource intentionally left on disk.
-            const worktrees: (string | undefined)[] = [];
+            const cwds = stageCwds[stageIndex];
+            const hasWorktrees = cwds.includes(undefined);
             for (const [taskIndex, task] of stage.tasks.entries()) {
               if (isAborted(executionSignal)) {
                 throw new Error("Workflow was aborted");
@@ -611,15 +631,13 @@ const setupWorkflow = (
                     },
                   );
                   await options.onWorktreeCreated?.(worktree);
-                  worktrees[taskIndex] = worktree;
+                  cwds[taskIndex] = worktree;
                   if (runId !== undefined) {
                     childRuns?.registry.setRunWorktree(runId, worktree);
                   }
                   if (isAborted(executionSignal)) {
                     throw new Error("Workflow was aborted");
                   }
-                } else {
-                  worktrees[taskIndex] = undefined;
                 }
               } catch (error) {
                 if (runId !== undefined) {
@@ -637,6 +655,8 @@ const setupWorkflow = (
               throw new Error("Workflow was aborted");
             }
 
+            if (hasWorktrees) checkScopes(stageIndex, cwds);
+
             const taskReports: WorkflowTaskReport[] = [];
             const runTask = async (
               task: WorkflowTaskPlan,
@@ -645,16 +665,18 @@ const setupWorkflow = (
               if (isAborted(executionSignal)) {
                 throw new Error("Workflow was aborted");
               }
-              let cwd = worktrees[taskIndex] ?? task.cwd ?? workflowRoot;
+              const plannedCwd = cwds[taskIndex];
+              if (plannedCwd === undefined) {
+                throw new Error("Missing workflow task cwd");
+              }
+              let cwd = plannedCwd;
               const runId = runIdsByStage[stageIndex]?.[taskIndex];
               const taskText = replacePrevious(task.task, previous);
               const reportBase = () => ({
                 agentType: task.agentType,
                 task: task.task,
                 cwd,
-                ...(worktrees[taskIndex] === undefined
-                  ? {}
-                  : { worktree: worktrees[taskIndex] }),
+                ...(task.isolation === "worktree" ? { worktree: cwd } : {}),
               });
               let release: (() => void) | undefined;
               try {
@@ -682,6 +704,14 @@ const setupWorkflow = (
                     );
                   }
                   cwd = boundary.canonicalCwd;
+                  // A symlink can move even within the repository. Check and
+                  // publish the new base synchronously before another spawn.
+                  if (cwd !== plannedCwd && task.agentType === "codex-runner") {
+                    const updated = [...cwds];
+                    updated[taskIndex] = cwd;
+                    checkScopes(stageIndex, updated);
+                    cwds[taskIndex] = cwd;
+                  }
                 }
                 const definition = findAgent(agents, task.agentType);
                 const result = await spawnAgent(

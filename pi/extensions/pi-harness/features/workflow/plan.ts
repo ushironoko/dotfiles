@@ -1,4 +1,4 @@
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { isChildEffort, type ChildEffort } from "../child-runs/effort";
 import { MAX_CHILD_RUNS_PER_INVOCATION } from "../child-runs/limits";
 
@@ -46,27 +46,36 @@ const normalizeLiteralPrefix = (prefix: string): string => {
 
 /**
  * Longest literal directory prefix of a glob-ish scope entry. "" means the
- * entry can match anywhere (e.g. "*.ts") and therefore overlaps everything.
+ * entry can match anywhere under its cwd (e.g. "*.ts").
  */
-export const scopeRoot = (entry: string): string => {
+export const scopeRoot = (entry: string, cwd?: string): string => {
   const match = GLOB_CHARS.exec(entry);
   const literal = match === null ? entry : entry.slice(0, match.index);
   const cut =
     match === null ? literal : literal.slice(0, literal.lastIndexOf("/") + 1);
-  return normalizeLiteralPrefix(cut);
+  // Parse only the declaration as a glob: a canonical cwd may contain '[' etc.
+  const root = normalizeLiteralPrefix(cut);
+  return cwd === undefined ? root : resolve(cwd, root);
 };
 
 const hasDotDotSegment = (entry: string): boolean =>
   entry.split("/").includes("..");
 
-export const scopesOverlap = (a: string, b: string): boolean => {
+export const scopesOverlap = (
+  a: string,
+  b: string,
+  cwdA?: string,
+  cwdB?: string,
+): boolean => {
   // Compare case-folded: on a case-insensitive volume `src/A` and `src/a` are
   // the same directory, so parallel runners scoped to them WOULD collide. Folding
   // over-detects on a case-sensitive volume, but over-rejection is the safe
   // direction for a write-disjointness guard (a corrupt tree is worse).
-  const rootA = scopeRoot(a).toLowerCase();
-  const rootB = scopeRoot(b).toLowerCase();
-  if (rootA === "" || rootB === "") return true;
+  const rootA = scopeRoot(a, cwdA).toLowerCase();
+  const rootB = scopeRoot(b, cwdB).toLowerCase();
+  if (rootA === "" || rootB === "" || rootA === "/" || rootB === "/") {
+    return true;
+  }
   return (
     rootA === rootB ||
     rootA.startsWith(`${rootB}/`) ||
@@ -181,10 +190,11 @@ const validateTask = (value: unknown, label: string): TaskValidation => {
   };
 };
 
-const validateRunnerScopes = (
+export const validateRunnerScopes = (
   tasks: WorkflowTaskPlan[],
   label: string,
   errors: string[],
+  canonicalCwds?: readonly (string | undefined)[],
 ): void => {
   const runners = tasks
     .map((task, index) => ({ task, index }))
@@ -220,9 +230,26 @@ const validateRunnerScopes = (
     for (let j = i + 1; j < scoped.length; j += 1) {
       const left = scoped[i];
       const right = scoped[j];
+      const cwdA = canonicalCwds?.[left.index];
+      const cwdB = canonicalCwds?.[right.index];
+      if (canonicalCwds === undefined) {
+        // Only runtime can compare relative scopes across different bases.
+        // Keep the conservative plan check for engine-assigned worktrees.
+        if (
+          styles.has("relative") &&
+          left.task.cwd !== right.task.cwd &&
+          left.task.isolation === undefined &&
+          right.task.isolation === undefined
+        ) {
+          continue;
+        }
+      } else if (cwdA === undefined || cwdB === undefined) {
+        // Worktree paths become available only after stage provisioning.
+        continue;
+      }
       for (const a of left.task.writeScope ?? []) {
         for (const b of right.task.writeScope ?? []) {
-          if (scopesOverlap(a, b)) {
+          if (scopesOverlap(a, b, cwdA, cwdB)) {
             errors.push(
               `${label}: codex-runner writeScope overlap between tasks[${left.index}] "${a}" and tasks[${right.index}] "${b}"`,
             );
