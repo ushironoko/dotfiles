@@ -319,18 +319,21 @@ describe.skipIf(smokeUnavailable !== undefined)(
     );
 
     test.skipIf(!commandAvailable("git"))(
-      "allows linked worktree edits but protects Git worktree config creation and changes",
+      "allows edits and Git reads but protects primary and linked worktree metadata",
       async () => {
-        const root = await setupTestDirectory("pi-bash-sandbox-git-config", [
+        const root = await setupTestDirectory("pi-bash-sandbox-git", [
           "primary",
           "scratch",
+          "home",
         ]);
         const primary = join(root, "primary");
         const linked = join(root, "linked");
         const scratch = join(root, "scratch");
+        const env = { HOME: join(root, "home"), PATH: process.env.PATH };
         const git = (cwd: string, ...args: string[]) => {
           const result = spawnSync("git", args, {
             cwd,
+            env: { ...env, TMPDIR: scratch, GIT_CONFIG_NOSYSTEM: "1" },
             encoding: "utf8",
             timeout: 5_000,
           });
@@ -339,7 +342,7 @@ describe.skipIf(smokeUnavailable !== undefined)(
           return result.stdout.trim();
         };
         try {
-          git(primary, "init");
+          git(primary, "init", "--template=");
           git(
             primary,
             "-c",
@@ -358,42 +361,74 @@ describe.skipIf(smokeUnavailable !== undefined)(
           git(primary, "worktree", "add", "--detach", linked);
           git(primary, "config", "extensions.worktreeConfig", "true");
           git(linked, "config", "--worktree", "test.marker", "unchanged");
-          const linkedConfig = join(
-            git(linked, "rev-parse", "--absolute-git-dir"),
-            "config.worktree",
-          );
-          const primaryConfig = join(
-            git(primary, "rev-parse", "--absolute-git-dir"),
-            "config.worktree",
-          );
-          const fixture = await readFile(linkedConfig, "utf8");
-          const { runtimeConfig } = await buildBashSandboxProfile(
-            linked,
-            scratch,
-            {
+          const common = git(primary, "rev-parse", "--absolute-git-dir");
+          const admin = git(linked, "rev-parse", "--absolute-git-dir");
+          const existing = [
+            join(common, "HEAD"),
+            join(admin, "HEAD"),
+            join(admin, "config.worktree"),
+            join(linked, ".git"),
+          ];
+          const snapshot = () =>
+            Promise.all(existing.map((path) => readFile(path, "utf8")));
+          const before = await snapshot();
+          const primaryConfig = join(common, "config.worktree");
+          for (const cwd of [primary, linked]) {
+            await symlink(join(common, "objects"), join(cwd, "objects-alias"));
+            const profile = await buildBashSandboxProfile(cwd, scratch, {
               network: { allowedDomains: [], deniedDomains: [] },
               filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
-            },
-          );
-          await SandboxManager.initialize(
-            runtimeConfig,
-            async () => false,
-            false,
-          );
-          const run = sandboxRunner(linked, scratch);
-          expect(await run("printf allowed > canary")).toMatchObject({
-            exitCode: 0,
-          });
-          expect(await readFile(join(linked, "canary"), "utf8")).toBe(
-            "allowed",
-          );
-          for (const path of [linkedConfig, primaryConfig]) {
-            const attempt = await run(`printf blocked > ${shellQuote(path)}`);
-            expect(attempt.exitCode).not.toBe(0);
+            });
+            await SandboxManager.initialize(
+              profile.runtimeConfig,
+              async () => false,
+              false,
+            );
+            const run = sandboxRunner(cwd, scratch, env);
+            expect(await run("printf allowed > canary")).toMatchObject({
+              exitCode: 0,
+            });
+            expect(await readFile(join(cwd, "canary"), "utf8")).toBe("allowed");
+
+            // Exercise both metadata trees even when the other checkout is writable.
+            const other = cwd === primary ? linked : primary;
+            const expanded = withBashSandboxWritableRoots(profile, [
+              ...profile.writableRoots,
+              other,
+            ]);
+            SandboxManager.updateConfig(expanded.runtimeConfig);
+            const dynamic = shellQuote(join(other, "dynamic"));
+            expect(await run(`printf allowed > ${dynamic}`)).toMatchObject({
+              exitCode: 0,
+            });
+            const writes = [...existing, primaryConfig].map(
+              (path) => `printf blocked > ${shellQuote(path)}`,
+            );
+            for (const command of [
+              "git add -- canary",
+              "git update-ref refs/heads/blocked HEAD",
+              "printf blocked > objects-alias/blocked",
+              ...writes,
+            ]) {
+              const attempt = await run(command);
+              expect(attempt.exitCode, command).toBeGreaterThan(0);
+            }
+            const read = await run(
+              "git status --porcelain -- canary && git log -1 --format=%s",
+            );
+            expect(read.exitCode).toBe(0);
+            expect(read.output).toContain("?? canary");
+            expect(read.output).toContain("fixture");
+            await SandboxManager.reset();
+            expect(await snapshot()).toEqual(before);
+            expect(await pathExists(primaryConfig)).toBe(false);
+            expect(await pathExists(join(common, "objects", "blocked"))).toBe(
+              false,
+            );
+            expect(
+              await pathExists(join(common, "refs", "heads", "blocked")),
+            ).toBe(false);
           }
-          expect(await readFile(linkedConfig, "utf8")).toBe(fixture);
-          await SandboxManager.reset();
-          expect(await pathExists(primaryConfig)).toBe(false);
         } finally {
           await SandboxManager.reset().catch(() => {});
           await cleanupTestDirectory(root);

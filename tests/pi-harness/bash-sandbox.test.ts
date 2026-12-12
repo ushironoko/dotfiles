@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import {
   copyFile,
@@ -194,8 +195,37 @@ const setup = (
   };
 };
 
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+    cwd,
+    env: {
+      HOME: cwd,
+      PATH: process.env.PATH,
+      TMPDIR: process.env.TMPDIR,
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+    stdio: "pipe",
+    encoding: "utf8",
+    timeout: 5_000,
+  }).trim();
+
+const initCheckout = (primary: string): void => {
+  git(primary, "init", "--template=");
+  git(
+    primary,
+    "-c",
+    "user.name=Sandbox Test",
+    "-c",
+    "user.email=test@example.test",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "fixture",
+  );
+};
+
 describe("Bash sandbox profile", () => {
-  test("allows only the active worktree, verified Git metadata, scratch, and trusted additions", async () => {
+  test("keeps Git identity read-only and grants the active worktree, scratch, and trusted additions", async () => {
     const sandboxConfig = structuredClone(DEFAULT_BASH_SANDBOX_CONFIG);
     sandboxConfig.filesystem.allowWrite.push("~/trusted-output");
     const result = await buildBashSandboxProfile(
@@ -214,9 +244,9 @@ describe("Bash sandbox profile", () => {
       },
     );
 
+    expect(result.gitCommonDir).toBe("/repo/common.git");
     expect(result.writableRoots).toEqual([
       "/repo/active",
-      "/repo/common.git",
       "/private/scratch",
       "/home/test/trusted-output",
     ]);
@@ -227,6 +257,7 @@ describe("Bash sandbox profile", () => {
     ]);
     expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
       expect.arrayContaining([
+        { path: "/repo/common.git", literal: true },
         { path: "/repo/common.git/config", literal: true },
         { path: "/repo/common.git/hooks", literal: true },
       ]),
@@ -411,27 +442,9 @@ describe("Bash sandbox profile", () => {
       const scratch = join(directory, "scratch");
       await mkdir(primary);
       await mkdir(scratch);
-      const git = (...args: string[]) =>
-        Bun.spawnSync(["git", ...args], { cwd: primary });
-      expect(git("init").exitCode).toBe(0);
-      expect(
-        git(
-          "-c",
-          "user.name=Sandbox Test",
-          "-c",
-          "user.email=test@example.test",
-          "-c",
-          "core.hooksPath=/dev/null",
-          "-c",
-          "commit.gpgsign=false",
-          "commit",
-          "--allow-empty",
-          "-m",
-          "fixture",
-        ).exitCode,
-      ).toBe(0);
-      expect(git("worktree", "add", "--detach", linked).exitCode).toBe(0);
-      expect(git("worktree", "add", "--detach", sibling).exitCode).toBe(0);
+      initCheckout(primary);
+      git(primary, "worktree", "add", "--detach", linked);
+      git(primary, "worktree", "add", "--detach", sibling);
       const subdir = join(linked, "subdir");
       await mkdir(subdir);
 
@@ -443,14 +456,17 @@ describe("Bash sandbox profile", () => {
         { home: directory },
       );
       const commonDir = join(primary, ".git");
+      expect(result.gitCommonDir).toBe(commonDir);
       expect(result.runtimeConfig.filesystem.allowWrite).toEqual([
         linked,
-        commonDir,
         scratch,
       ]);
       expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
         expect.arrayContaining(
           [
+            commonDir,
+            join(linked, ".git"),
+            join(sibling, ".git"),
             join(commonDir, "config"),
             join(commonDir, "hooks"),
             join(commonDir, "config.worktree"),
@@ -477,9 +493,7 @@ describe("Bash sandbox profile", () => {
   test("blocks a bare repository rather than treating it as non-Git", async () => {
     const directory = await setupTestDirectory("pi-sandbox-bare");
     try {
-      expect(
-        Bun.spawnSync(["git", "init", "--bare"], { cwd: directory }).exitCode,
-      ).toBe(0);
+      git(directory, "init", "--bare", "--template=");
       await expect(
         buildBashSandboxProfile(
           directory,
@@ -529,44 +543,66 @@ describe("Bash effect sandbox lifecycle", () => {
     expect(runtime.removed).toEqual(["/private/scratch"]);
   });
 
-  test("registers and revokes a validated worktree", async () => {
-    const validations: { path: string; root: string }[] = [];
-    const runtime = setup({
-      validateWritableWorktree: async (path, root) => {
-        validations.push({ path, root });
-        return {
-          ok: true,
-          canonicalCwd: "/repo/linked",
-          protectedGitPaths: ["/repo/.git/worktrees/linked/config.worktree"],
-        };
-      },
-    });
-    await runtime.pi.emitSessionStart({
-      type: "session_start",
-      reason: "startup",
-    });
-
-    await runtime.controller.registerWritableWorktree("/alias/linked");
-    expect(validations).toEqual([{ path: "/alias/linked", root: "/repo" }]);
-    expect(runtime.fakeManager.updates).toHaveLength(1);
-    expect(runtime.fakeManager.updates[0]?.filesystem.allowWrite).toEqual([
-      "/repo",
-      "/private/scratch",
-      "/repo/linked",
+  test("keeps primary and newly registered worktree metadata read-only through grant and revocation", async () => {
+    const root = await setupTestDirectory("pi-sandbox-register", [
+      "primary",
+      "scratch",
     ]);
-    expect(runtime.fakeManager.updates[0]?.filesystem.denyWrite).toContainEqual(
-      { path: "/repo/.git/worktrees/linked/config.worktree", literal: true },
-    );
+    try {
+      const directory = await realpath(root);
+      const primary = join(directory, "primary");
+      const linked = join(directory, "linked[1]");
+      const alias = join(directory, "alias");
+      const scratch = join(directory, "scratch");
+      const commonDir = join(primary, ".git");
+      initCheckout(primary);
+      const sandboxProfile = await buildBashSandboxProfile(
+        primary,
+        scratch,
+        structuredClone(DEFAULT_BASH_SANDBOX_CONFIG),
+        undefined,
+        { home: directory },
+      );
+      const initial = sandboxProfile.runtimeConfig.filesystem;
+      expect(initial.allowWrite).toEqual([primary, scratch]);
+      expect(initial.denyWrite).toContainEqual({
+        path: commonDir,
+        literal: true,
+      });
+      const runtime = setup({ sandboxProfile });
+      await runtime.pi.emitSessionStart({
+        type: "session_start",
+        reason: "startup",
+      });
 
-    await runtime.controller.registerWritableWorktree("/repo/linked");
-    expect(runtime.fakeManager.updates).toHaveLength(1);
+      git(primary, "worktree", "add", "--detach", linked);
+      const admin = git(linked, "rev-parse", "--absolute-git-dir");
+      await symlink(linked, alias);
+      await runtime.controller.registerWritableWorktree(alias);
+      await runtime.controller.registerWritableWorktree(linked);
+      expect(runtime.fakeManager.updates).toHaveLength(1);
+      const granted = runtime.fakeManager.updates[0]?.filesystem;
+      expect(granted?.allowWrite).toEqual([
+        primary,
+        scratch,
+        { path: linked, literal: true },
+      ]);
+      expect(granted?.denyWrite).toEqual(
+        expect.arrayContaining([
+          { path: commonDir, literal: true },
+          { path: join(linked, ".git"), literal: true },
+          { path: join(admin, "config.worktree"), literal: true },
+        ]),
+      );
 
-    await runtime.controller.revokeWritableWorktree("/repo/linked");
-    expect(runtime.fakeManager.updates).toHaveLength(2);
-    expect(runtime.fakeManager.updates[1]?.filesystem.allowWrite).toEqual([
-      "/repo",
-      "/private/scratch",
-    ]);
+      await runtime.controller.revokeWritableWorktree(linked);
+      expect(runtime.fakeManager.updates).toHaveLength(2);
+      const revoked = runtime.fakeManager.updates[1]?.filesystem;
+      expect(revoked?.allowWrite).toEqual(initial.allowWrite);
+      expect(revoked?.denyWrite).toEqual(granted?.denyWrite);
+    } finally {
+      await cleanupTestDirectory(root);
+    }
   });
 
   test("does not revoke a configured write root when removing a worktree", async () => {

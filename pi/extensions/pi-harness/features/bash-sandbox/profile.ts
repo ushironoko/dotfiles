@@ -196,7 +196,6 @@ export const buildBashSandboxProfile = async (
   );
   const writableRoots = unique([
     project?.activeWorktree ?? canonicalCwd,
-    ...(gitCommonDir === undefined ? [] : [gitCommonDir]),
     scratchDirectory,
     ...configuredWriteRoots,
   ]);
@@ -208,6 +207,9 @@ export const buildBashSandboxProfile = async (
     project === undefined
       ? []
       : [
+          // The checkout itself may grant writes over the common directory,
+          // which also contains every verified linked worktree's admin files.
+          project.commonDir,
           ...project.protectedGitPaths,
           join(project.commonDir, "config"),
           join(project.commonDir, "config.lock"),
