@@ -43,6 +43,22 @@ const setupHarness = (
   const blockToolCall = createPermissionBlocker(config.isChild, blockerOptions);
   const bashSandbox = createBashSandbox(pi, config);
 
+  if (config.isChild && process.env.PI_HARNESS_SHARED_HEARTH === "1") {
+    // Pi can continue loading after an extension import error. Never silently
+    // run local builtins when the parent waived its external-writer lease.
+    let connected = false;
+    const unsubscribe = pi.events.on(
+      "pi-hearth-tools:child-connected:v1",
+      (ready) => {
+        connected = ready === true;
+      },
+    );
+    pi.on("tool_call", () => {
+      if (!connected) return blockToolCall("Shared Hearth engine unavailable");
+    });
+    pi.on("session_shutdown", () => unsubscribe());
+  }
+
   const agentMemory =
     config.features["agent-memory"] && !config.isChild
       ? new AgentMemoryRegistry({ trust: config.trust })

@@ -41,6 +41,7 @@ export interface BackgroundSchedule {
   invocationId: string;
   toolCallId: string;
   source: ChildRunSource;
+  sharedHearth?: boolean;
   run(signal: AbortSignal): Promise<BackgroundWorkResult>;
 }
 
@@ -77,6 +78,7 @@ interface QueuedDelivery {
   invocationId: string;
   source: ChildRunSource;
   completion: BackgroundWorkResult;
+  sharedHearth?: boolean;
 }
 
 type NotificationAttemptPhase = "submitted" | "started" | "delivered";
@@ -288,7 +290,7 @@ export class BackgroundInvocationManager {
           }
           return spec.run(controller.signal);
         };
-        return this.host.runExternalWork === undefined
+        return spec.sharedHearth || this.host.runExternalWork === undefined
           ? run()
           : this.host.runExternalWork(run);
       })
@@ -324,7 +326,7 @@ export class BackgroundInvocationManager {
       )
       .then(async () => {
         try {
-          await this.host.onWorkSettled?.();
+          if (!spec.sharedHearth) await this.host.onWorkSettled?.();
         } catch {
           // Cache invalidation is a best-effort integration boundary when the
           // Hearth extension is absent or shutting down. Child persistence and
@@ -604,6 +606,7 @@ export class BackgroundInvocationManager {
         invocationId: record.invocationId,
         source: record.source,
         completion: record.settled,
+        sharedHearth: record.sharedHearth,
       });
       if (!this.agentBusy) this.deliverReady();
     }
@@ -652,6 +655,7 @@ export class BackgroundInvocationManager {
             invocationId: delivery.invocationId,
             source: delivery.source,
             failed: delivery.completion.failed === true,
+            ...(delivery.sharedHearth ? { sharedHearth: true } : {}),
           },
         },
         { triggerTurn: true, deliverAs: "followUp" },

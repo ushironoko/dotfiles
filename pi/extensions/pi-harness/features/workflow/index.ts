@@ -34,6 +34,7 @@ import { findAgent, loadAgents, loadSessionAgents } from "../subagent/loader";
 import {
   capText,
   PER_TASK_OUTPUT_CAP,
+  requestHearthHost,
   spawnAgent,
   type SpawnFunction,
   type SpawnResult,
@@ -446,9 +447,15 @@ const setupWorkflow = (
       // Pre-flight the whole roster before any worktree or process side
       // effect: an unknown agent in stage 3 must not leave stages 1-2 ran.
       const agents = loadSessionAgents(config.paths.piAgentsDir, pi, ctx);
-      for (const stage of validation.stages) {
-        for (const task of stage.tasks) findAgent(agents, task.agentType);
-      }
+      const hearth = requestHearthHost(
+        pi,
+        validation.stages.flatMap((stage) =>
+          stage.tasks.map((task) => {
+            const agent = findAgent(agents, task.agentType);
+            return task.readOnly ? ["read"] : agent.tools;
+          }),
+        ),
+      );
 
       const defaultCwd = ctx.cwd ?? process.cwd();
       let workflowRoot: string;
@@ -620,16 +627,23 @@ const setupWorkflow = (
               const runId = runIdsByStage[stageIndex]?.[taskIndex];
               try {
                 if (task.isolation === "worktree") {
-                  const worktree = await createWorktree(
-                    workflowRoot,
-                    worktreeBranchName(stageIndex, taskIndex),
-                    executionSignal,
-                    (createdPath) => {
-                      if (runId !== undefined) {
-                        childRuns?.registry.setRunWorktree(runId, createdPath);
-                      }
-                    },
-                  );
+                  const provision = () =>
+                    createWorktree(
+                      workflowRoot,
+                      worktreeBranchName(stageIndex, taskIndex),
+                      executionSignal,
+                      (createdPath) => {
+                        if (runId !== undefined) {
+                          childRuns?.registry.setRunWorktree(
+                            runId,
+                            createdPath,
+                          );
+                        }
+                      },
+                    );
+                  const worktree = await (hearth
+                    ? hearth.exclusive(provision)
+                    : provision());
                   await options.onWorktreeCreated?.(worktree);
                   cwds[taskIndex] = worktree;
                   if (runId !== undefined) {
@@ -723,6 +737,7 @@ const setupWorkflow = (
                     : taskText,
                   {
                     cwd,
+                    hearth,
                     effort: task.effort,
                     signal: executionSignal,
                     spawnFn: options.spawnFn,
@@ -872,6 +887,7 @@ const setupWorkflow = (
             invocationId,
             toolCallId,
             source: "workflow",
+            sharedHearth: hearth !== undefined,
             async run(backgroundSignal) {
               try {
                 const result = await runWorkflow(backgroundSignal);

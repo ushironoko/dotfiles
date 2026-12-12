@@ -313,9 +313,20 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 ## Hearth-backed built-in tools
 
 `pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.1` and
-constructs one in-process `HearthEngine` per pi process. The same resident
-Engine owns file/walk caches, the warm-shell pool, and the Hearth symbol/module
-graph. Parent pi and every subagent/workflow child have separate resident state;
+constructs a resident `HearthEngine` in the parent. Managed Node subagents and
+workflow tasks use dedicated `child_process` IPC channels to that Engine. The
+Bun patch for `0.3.1` backports only `shared.mjs` and its declarations; remove
+the patch when upgrading to a release containing this API. Run `bun install`
+and restart Pi after updating both extensions.
+
+For explicit profiles containing only `read`, `grep`, `find`, `ls`, `edit`,
+`write`, `hearth_graph` and `bash`, both ends enforce the selected subset.
+`ls` stays built-in. File and graph tools run in the parent, rooted at the
+child's spawn cwd, so the whole Pi edit transaction joins the parent's
+canonical file mutation queue. Read-only tasks have no write handler. IPC is
+for trusted, same-user children, not a filesystem sandbox. A lost reply does
+not retry a mutation; inspect the file before repeating it. The child never
+receives the parent's shell, and its sandbox and environment stay local.
 `/reload` reuses the process Engine when every Engine option is unchanged. The
 0.3.0 integration uses a new v4 process slot, so a live reload cannot reuse a
 pre-0.3 Engine that lacks resident find and dependency prefetch. A config, cwd,
@@ -357,9 +368,12 @@ and syntax-highlight colors.
 gate; tool Bash and user Bash (`!`/`!!`) take it exclusively and clear all
 caches before another file operation can start, after every outcome including
 nonzero, timeout, abort, and indeterminate. Cache invalidation also runs after
-write/edit and worktree create/remove result hooks. Managed children invalidate the
-parent cache at startup and settlement. Parent file operations remain available
-during child work, running serially with fresh cache views.
+write/edit and worktree create/remove result hooks. Shared children retain the
+warm cache across startup and completion. Child Bash holds the parent gate only
+for the command and clears caches on release, including disconnect. Worktree
+creation uses the same exclusive barrier. Invocations with unrestricted or
+unknown tool profiles retain the conservative external-writer lease, with
+fresh cache views throughout their lifetime.
 External editors and unmanaged processes still require `/hearth-clear-cache`,
 a restart, or `trustCache: false`. Cache invalidation also marks retained graph
 state stale; the next graph sweep revalidates it rather than trusting old module

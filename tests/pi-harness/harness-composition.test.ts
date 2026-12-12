@@ -284,6 +284,33 @@ describe("pi-harness coordination browser composition", () => {
     expect(child.commands.has("project-memory")).toBe(false);
   });
 
+  test("a shared child blocks builtin fallback until Hearth connects", async () => {
+    const key = "PI_HARNESS_SHARED_HEARTH";
+    const previous = process.env[key];
+    const child = config("pi-shared-child", {
+      subagent: false,
+      workflow: false,
+      "bit-task": false,
+    });
+    process.env[key] = "1";
+    try {
+      const { pi } = registration({ ...child, isChild: true });
+      const call = () =>
+        pi.emitToolCall({
+          type: "tool_call",
+          toolName: "edit",
+          toolCallId: "no-fallback",
+          input: {},
+        });
+      expect(await call()).toMatchObject({ block: true });
+      pi.events.emit("pi-hearth-tools:child-connected:v1", true);
+      expect(await call()).toBeUndefined();
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+
   test("PI_HARNESS_CHILD=1 keeps read-only memory but disables resident sources", () => {
     const childConfig = loadConfig(
       { PI_HARNESS_CHILD: "1" },

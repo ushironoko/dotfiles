@@ -20,6 +20,7 @@ import {
   createHearthWriteDefinition,
 } from "./adapters";
 import { loadHearthToolsConfig, type HearthToolsConfig } from "./config";
+import { registerChildHost, registerSharedChild } from "./sharing";
 import {
   getOrCreateEngineRuntime,
   HearthEngineRestartRequiredError,
@@ -254,7 +255,11 @@ const isChildCompletion = (event: unknown): boolean => {
   if (!isRecord(event) || !isRecord(event.message)) return false;
   return (
     event.message.role === "custom" &&
-    event.message.customType === CHILD_RUN_COMPLETION_ENTRY
+    event.message.customType === CHILD_RUN_COMPLETION_ENTRY &&
+    !(
+      isRecord(event.message.details) &&
+      event.message.details.sharedHearth === true
+    )
   );
 };
 
@@ -280,13 +285,13 @@ export const setupHearthTools = async (
   pi: ExtensionAPI,
   dependencies: HearthSetupDependencies = {},
 ): Promise<void> => {
-  // Pi's --tools profile installs CLI-owned wrappers around selected builtins.
-  // A restricted harness child therefore keeps those builtins. If its profile
-  // explicitly requests Hearth's unique graph tool, register only that tool;
-  // otherwise avoid loading the native backend at all.
+  // Only a managed child with a dedicated IPC channel may replace selected
+  // builtins with parent proxies. Legacy children retain the local profile.
   const restrictedChild = (
     dependencies.usesRestrictedChildTools ?? usesRestrictedChildTools
   )();
+  const sharedChild =
+    restrictedChild && process.env.PI_HARNESS_SHARED_HEARTH === "1";
   const restrictedChildAllowsGraph = (
     dependencies.allowsHearthGraphInRestrictedChild ??
     allowsHearthGraphInRestrictedChild
@@ -312,6 +317,7 @@ export const setupHearthTools = async (
   };
   if (
     restrictedChild &&
+    !sharedChild &&
     !restrictedChildAllowsGraph &&
     !restrictedChildAllowsBash
   ) {
@@ -322,23 +328,26 @@ export const setupHearthTools = async (
   }
   const ownedToolNames: readonly string[] = restrictedChild
     ? [
-        ...(restrictedChildAllowsBash ? ["bash"] : []),
+        ...restrictedBuiltins.filter((name) => sharedChild || name === "bash"),
         ...(restrictedChildAllowsGraph ? [HEARTH_GRAPH_TOOL_NAME] : []),
       ]
     : HEARTH_TOOL_NAMES;
-  const retainedBuiltinNames = restrictedChildAllowsBash
-    ? restrictedBuiltins.filter((name) => name !== "bash")
-    : restrictedBuiltins;
+  const retainedBuiltinNames = restrictedBuiltins.filter(
+    (name) => !ownedToolNames.includes(name),
+  );
 
-  let module: HearthModule;
+  let module: HearthModule | undefined;
   try {
-    module = await (dependencies.loadModule?.() ?? import("@hearthdev/napi"));
+    if (!sharedChild) {
+      module = await (dependencies.loadModule?.() ?? import("@hearthdev/napi"));
+    }
   } catch {
     fatal(STARTUP_ERROR);
   }
 
   let state: RuntimeState | undefined;
   let registered = false;
+  let disposeChildHost: (() => void) | undefined;
   let bashSandboxProvider: BashSandboxOperationsProvider | undefined;
   pi.events.on(BASH_SANDBOX_PROVIDER_EVENT, (value: unknown) => {
     if (value === null || typeof value !== "object") return;
@@ -362,7 +371,7 @@ export const setupHearthTools = async (
     });
   };
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", async (_event, ctx) => {
     if (registered) return;
 
     let config: HearthToolsConfig;
@@ -385,12 +394,52 @@ export const setupHearthTools = async (
         imageAutoResize: settingsManager.getImageAutoResize(),
         shell: shellSpec(settingsManager.getShellPath()),
       };
-      const runtime = getOrCreateEngineRuntime(
-        module,
-        ctx.cwd,
-        config,
-        settings.shell,
-      );
+      const localRuntime = () => {
+        if (!module) throw new Error(STARTUP_ERROR);
+        return getOrCreateEngineRuntime(
+          module,
+          ctx.cwd,
+          config,
+          settings.shell,
+        );
+      };
+      if (sharedChild) {
+        // The usual sandboxed child needs neither the addon nor an optimizer.
+        // Retain the local shell backend only for standalone configurations.
+        if (restrictedChildAllowsBash && !bashSandboxProvider) {
+          module = await (dependencies.loadModule?.() ??
+            import("@hearthdev/napi"));
+        }
+        assertNoExistingOverride(pi, ownedToolNames);
+        const activeBefore = pi.getActiveTools();
+        const bash = restrictedChildAllowsBash
+          ? {
+              operations:
+                bashSandboxProvider?.sandboxedOperations ??
+                createHearthBashOperations(
+                  localRuntime().engine,
+                  settings.shell,
+                  { defaultTimeoutMs: config.bashTimeoutMs },
+                ),
+              userOperations: bashSandboxProvider?.userOperations,
+              commandPrefix: bashSandboxProvider
+                ? undefined
+                : settings.shellCommandPrefix,
+              shellPath: settings.shellPath,
+            }
+          : undefined;
+        registerSharedChild(pi, ctx.cwd, ownedToolNames, bash);
+        pi.setActiveTools([...new Set([...activeBefore, ...ownedToolNames])]);
+        assertHearthOwnership(pi, ownedToolNames);
+        if (bash)
+          bashSandboxProvider?.attach({
+            commandPrefix: settings.shellCommandPrefix,
+          });
+        registered = true;
+        pi.events.emit("pi-hearth-tools:child-connected:v1", true);
+        return;
+      }
+      const runtime = localRuntime();
       const graph = new HearthGraphObserver(
         ctx.cwd,
         runtime.engine,
@@ -439,6 +488,15 @@ export const setupHearthTools = async (
         });
       }
 
+      if (process.env[HARNESS_CHILD_ENV] !== "1") {
+        disposeChildHost = registerChildHost(
+          pi,
+          runtime,
+          graph,
+          (cwd, observer) =>
+            definitions(cwd, runtime, settings, config, observer),
+        );
+      }
       registered = true;
       service.announce();
     } catch (error) {
@@ -486,6 +544,7 @@ export const setupHearthTools = async (
   });
 
   pi.on("session_shutdown", () => {
+    disposeChildHost?.();
     state?.graph.dispose();
     service.dispose();
   });

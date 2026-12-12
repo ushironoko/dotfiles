@@ -20,6 +20,7 @@ import { MAX_CHAIN_DEPTH, MAX_PARALLEL_TASKS } from "./limits";
 import { SubagentParameters } from "./parameters.generated";
 import {
   capText,
+  requestHearthHost,
   spawnAgent,
   type SpawnFunction,
   type SpawnResult,
@@ -341,6 +342,10 @@ const setupSubagent = (
       background?.assertCanAccept();
       if (isAborted(signal)) throw new Error("Subagent was aborted");
 
+      const hearth = requestHearthHost(
+        pi,
+        declaredItems.map((item) => findAgent(agents, item.agent).tools),
+      );
       const started = childRuns?.registry.beginInvocation({
         toolCallId,
         source: "subagent",
@@ -432,6 +437,7 @@ const setupSubagent = (
             item.task,
             {
               cwd: item.cwd ?? defaultCwd,
+              hearth,
               effort: item.effort ?? params.effort,
               signal: taskSignal,
               spawnFn: options.spawnFn,
@@ -612,6 +618,7 @@ const setupSubagent = (
             invocationId,
             toolCallId,
             source: "subagent",
+            sharedHearth: hearth !== undefined,
             async run(backgroundSignal) {
               const result = await runInvocation(backgroundSignal);
               return {

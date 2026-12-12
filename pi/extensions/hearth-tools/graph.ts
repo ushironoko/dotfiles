@@ -750,12 +750,12 @@ export const formatGraphResult = (
   return formatted.finish();
 };
 
-export const createHearthGraphDefinition = (
-  root: string,
-  engine: HearthEngine,
-  gate: HearthAccessGate,
-  observer: HearthGraphRuntime,
-): ToolDefinition<typeof GraphParameters, Record<string, unknown>> =>
+type GraphTool = ToolDefinition<
+  typeof GraphParameters,
+  Record<string, unknown>
+>;
+
+export const graphTool = (execute: GraphTool["execute"]): GraphTool =>
   withStatusTitle(
     defineTool({
       name: HEARTH_GRAPH_TOOL_NAME,
@@ -788,44 +788,50 @@ export const createHearthGraphDefinition = (
         title.setText(content);
         return title;
       },
-      async execute(_id, params, signal) {
-        await observer.flush(signal);
-        const result = await observer.runQuery(
-          () =>
-            gate.shared(() =>
-              runGraphQuery(engine, root, params.operation, params, signal),
-            ),
-          signal,
-        );
-        if (params.operation !== "status") {
-          observer.markProjectComplete(result.meta.guarantee === "exact");
-        }
-        const observerStatus = observer.status();
-        const effectiveGuarantee = observerStatus.projectComplete
-          ? result.meta.guarantee
-          : "approximate";
-        const formatted = formatGraphResult(
-          root,
-          params.operation,
-          result,
-          observerStatus,
-        );
-        return {
-          content: [{ type: "text", text: formatted.text }],
-          details: {
-            operation: params.operation,
-            nativeMeta: result.meta,
-            effectiveGuarantee,
-            scope: observerStatus.projectComplete
-              ? "project"
-              : "observed-partial",
-            observer: observerStatus,
-            truncated: formatted.truncated,
-            outputLines: formatted.outputLines,
-            outputBytes: formatted.outputBytes,
-            omittedRows: formatted.omittedRows,
-          },
-        };
-      },
+      execute,
     }),
   );
+
+export const createHearthGraphDefinition = (
+  root: string,
+  engine: HearthEngine,
+  gate: HearthAccessGate,
+  observer: HearthGraphRuntime,
+): GraphTool =>
+  graphTool(async (_id, params, signal) => {
+    await observer.flush(signal);
+    const result = await observer.runQuery(
+      () =>
+        gate.shared(() =>
+          runGraphQuery(engine, root, params.operation, params, signal),
+        ),
+      signal,
+    );
+    if (params.operation !== "status") {
+      observer.markProjectComplete(result.meta.guarantee === "exact");
+    }
+    const observerStatus = observer.status();
+    const effectiveGuarantee = observerStatus.projectComplete
+      ? result.meta.guarantee
+      : "approximate";
+    const formatted = formatGraphResult(
+      root,
+      params.operation,
+      result,
+      observerStatus,
+    );
+    return {
+      content: [{ type: "text", text: formatted.text }],
+      details: {
+        operation: params.operation,
+        nativeMeta: result.meta,
+        effectiveGuarantee,
+        scope: observerStatus.projectComplete ? "project" : "observed-partial",
+        observer: observerStatus,
+        truncated: formatted.truncated,
+        outputLines: formatted.outputLines,
+        outputBytes: formatted.outputBytes,
+        omittedRows: formatted.omittedRows,
+      },
+    };
+  });

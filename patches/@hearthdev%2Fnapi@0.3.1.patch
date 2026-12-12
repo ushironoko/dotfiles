@@ -1,0 +1,210 @@
+diff --git a/shared.d.mts b/shared.d.mts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d20bb4d89463dd9d86febf913ae05a3d5620b16c
+--- /dev/null
++++ b/shared.d.mts
+@@ -0,0 +1,29 @@
++import type { ChildProcess } from "node:child_process";
++import type { HearthEngine } from "./index.js";
++
++type SharedMethod =
++  | "readAsync" | "readBytesAsync" | "writeAsync" | "editBatchAsync" | "grepAsync" | "findAsync"
++  | "graphPrefetchAsync" | "graphSymbolsAsync" | "graphOutlineAsync" | "graphSearchAsync"
++  | "graphDefinitionsAsync" | "graphDepsAsync" | "graphRdepsAsync" | "graphNeighborhoodAsync"
++  | "graphStatusAsync";
++
++/** Serve one trusted Node child over its dedicated, advanced-serialization IPC channel. */
++export declare function serveEngine(
++  child: ChildProcess,
++  engine: HearthEngine,
++  options?: {
++    methods?: readonly SharedMethod[];
++    tools?: Record<string, (params: unknown, signal: AbortSignal) => Promise<unknown>>;
++  },
++): { close(): void };
++
++/** Connect once in the child. Closing the client disconnects the dedicated channel. */
++export declare function connectEngine(): {
++  call<M extends SharedMethod>(
++    method: M,
++    params: Parameters<HearthEngine[M]>[0],
++    signal?: AbortSignal,
++  ): ReturnType<HearthEngine[M]>;
++  runTool(name: string, params: unknown, signal?: AbortSignal): Promise<unknown>;
++  close(): void;
++};
+diff --git a/shared.mjs b/shared.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1d27542cfe4b9c6692713a153c1746ca9b0c57f
+--- /dev/null
++++ b/shared.mjs
+@@ -0,0 +1,169 @@
++// One dedicated, advanced-serialization Node IPC channel per trusted child.
++// Do not import the addon here: only the parent needs a native engine.
++const safeMethods = new Set([
++  "readAsync", "readBytesAsync", "writeAsync", "editBatchAsync", "grepAsync", "findAsync",
++  "graphPrefetchAsync", "graphSymbolsAsync", "graphOutlineAsync", "graphSearchAsync",
++  "graphDefinitionsAsync", "graphDepsAsync", "graphRdepsAsync", "graphNeighborhoodAsync",
++  "graphStatusAsync",
++]);
++const maxInFlight = 64;
++const channels = new WeakSet();
++
++function failure(code, message) {
++  return Object.assign(new Error(message), { code });
++}
++
++function disconnected() {
++  return failure("disconnected", "Shared engine IPC channel is closed");
++}
++
++function busy() {
++  return failure("busy", "Too many in-flight shared engine requests");
++}
++
++// V8's Error serialization drops Hearth's structured properties.
++function encodeError(error) {
++  try {
++    const fields = { message: String(error?.message ?? error) };
++    for (const key of ["name", "code", "path", "editIndex"]) {
++      const value = error?.[key];
++      if (typeof value === "string" || typeof value === "number") fields[key] = value;
++    }
++    return fields;
++  } catch {
++    // A custom tool can throw even a value with no string representation.
++    return { message: "Shared engine request failed" };
++  }
++}
++
++function openChannel(peer, receive, cleanup) {
++  if (!peer.connected || !peer.channel || typeof peer.send !== "function") {
++    throw new Error("Shared engine requires a connected Node child_process IPC channel");
++  }
++  if (channels.has(peer)) throw new Error("Shared engine already attached to this IPC channel");
++  channels.add(peer);
++  peer.on("message", receive);
++  peer.on("disconnect", close);
++  peer.on("exit", close);
++  peer.on("error", close);
++
++  function close() {
++    if (!channels.delete(peer)) return;
++    peer.off("message", receive);
++    peer.off("disconnect", close);
++    peer.off("exit", close);
++    peer.off("error", close);
++    cleanup();
++    if (peer.connected) peer.disconnect();
++  }
++
++  function send(message, onCloneError = close) {
++    if (!peer.connected) return close();
++    try {
++      // false means backpressure, not failure. Never replay a request.
++      peer.send(message, (error) => {
++        if (error) close();
++      });
++    } catch (error) {
++      // A non-cloneable argument/result fails synchronously, before delivery.
++      if (peer.connected) onCloneError(error);
++      else close();
++    }
++  }
++
++  return { send, close };
++}
++
++export function serveEngine(child, engine, { methods = [], tools = {} } = {}) {
++  const allowed = new Map();
++  for (const method of methods) {
++    if (safeMethods.has(method)) allowed.set(method, engine[method].bind(engine));
++  }
++  const handlers = new Map(Object.entries(tools));
++  const active = new Map();
++  const { send, close } = openChannel(child, receive, () => {
++    for (const controller of active.values()) controller.abort();
++    active.clear();
++  });
++
++  function reject(id, error) {
++    send({ hearth: "error", id, error: encodeError(error) });
++  }
++
++  async function receive(message) {
++    const { hearth, id, name, params } = message ?? {};
++    if (!Number.isSafeInteger(id) || id <= 0) return;
++    if (hearth === "cancel") {
++      active.get(id)?.abort();
++      return;
++    }
++    if (hearth !== "call" && hearth !== "tool") return;
++    if (active.has(id)) return;
++    const handler = (hearth === "call" ? allowed : handlers).get(name);
++    if (typeof handler !== "function") {
++      return reject(id, failure("permission", "Shared engine method or tool is not allowed"));
++    }
++    if (active.size >= maxInFlight) return reject(id, busy());
++
++    const controller = new AbortController();
++    active.set(id, controller);
++    try {
++      const value = await handler(params, controller.signal);
++      if (active.has(id)) send({ hearth: "result", id, value }, (error) => reject(id, error));
++    } catch (error) {
++      if (active.has(id)) reject(id, error);
++    } finally {
++      active.delete(id);
++    }
++  }
++
++  return { close };
++}
++
++export function connectEngine() {
++  let nextId = 1;
++  const pending = new Map();
++  const { send, close } = openChannel(process, receive, () => {
++    for (const id of pending.keys()) finish(id, disconnected());
++  });
++  process.channel.unref();
++
++  function finish(id, error, value) {
++    const request = pending.get(id);
++    if (!request) return;
++    pending.delete(id);
++    request.signal?.removeEventListener("abort", request.cancel);
++    if (!pending.size) process.channel?.unref();
++    if (error) request.reject(error);
++    else request.resolve(value);
++  }
++
++  function receive(message) {
++    const { hearth, id, value, error } = message ?? {};
++    if (!pending.has(id)) return;
++    if (hearth === "result") finish(id, null, value);
++    if (hearth === "error" && error) finish(id, Object.assign(new Error(error.message), error));
++  }
++
++  function request(hearth, name, params, signal) {
++    return new Promise((resolve, reject) => {
++      if (!process.connected) return reject(disconnected());
++      if (signal?.aborted) return reject(failure("cancelled", "Shared engine request cancelled"));
++      if (pending.size >= maxInFlight) return reject(busy());
++      const id = nextId++;
++      // Cancellation is a request, not a result. Keep the slot and channel
++      // ref until the parent settles, including any mutation or tool cleanup.
++      const cancel = () => send({ hearth: "cancel", id });
++      signal?.addEventListener("abort", cancel, { once: true });
++      if (!pending.size) process.channel.ref();
++      pending.set(id, { resolve, reject, signal, cancel });
++      send({ hearth, id, name, params }, (error) => finish(id, error));
++    });
++  }
++
++  return {
++    call: (method, params, signal) => request("call", method, params, signal),
++    runTool: (name, params, signal) => request("tool", name, params, signal),
++    close,
++  };
++}
