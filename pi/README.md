@@ -29,9 +29,8 @@ bun run check:pi-compat                                 # compile + offline real
 bun run update:pi                                       # preflight, update, verify, auto-rollback
 ```
 
-Pi 1.10.0 adds GPT-6.3 Astra. Check `pi --list-models gpt-6.3-astra`
-and run `pi --model openai-codex/gpt-6.3-astra --thinking xhigh` to select it
-without changing the checked-in default.
+New Pi sessions default to `openai-codex/gpt-6.3-astra` with `high` thinking.
+Check model availability with `pi --list-models gpt-6.3-astra`.
 
 Select `transparent-dark` from `/settings` after installation. The theme keeps
 only the user-message background opaque; tool, skill/custom-message, and
