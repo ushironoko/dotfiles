@@ -22,16 +22,16 @@ children of `~/.pi/agent` are linked. Local agents, auth and sessions stay in pl
 
 ```bash
 bun install --frozen-lockfile                           # reproducible local baseline
-bun install -g @earendil-works/pi-coding-agent@1.9.1   # install the same version as the local baseline
+bun install -g @earendil-works/pi-coding-agent@1.10.0   # install the same version as the local baseline
 bun run src/index.ts install                            # deploys the symlinks
 pi                                                      # /login → provider of choice
 bun run check:pi-compat                                 # compile + offline real-pi RPC smoke
 bun run update:pi                                       # preflight, update, verify, auto-rollback
 ```
 
-To select Astra 6.3 when available, check `pi --list-models gpt-6.3-astra`
-and run `pi --model openai-codex/gpt-6.3-astra --thinking xhigh` if listed.
-The checked-in default remains usable before the provider offers this model.
+Pi 1.10.0 adds GPT-6.3 Astra. Check `pi --list-models gpt-6.3-astra`
+and run `pi --model openai-codex/gpt-6.3-astra --thinking xhigh` to select it
+without changing the checked-in default.
 
 Select `transparent-dark` from `/settings` after installation. The theme keeps
 only the user-message background opaque; tool, skill/custom-message, and
@@ -46,7 +46,7 @@ when its public declarations compile the self-contained extensions and its real
 CLI passes the isolated RPC probe. `check:pi-version` remains as a
 backward-compatible alias for `check:pi-compat`.
 
-The 1.9.1 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
+The 1.10.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
 `pi-schema` is an exact transitive dependency of the local baseline, declared by
 `pi-coding-agent`, `pi-ai`, `pi-agent-core`, and `pi-mcp`. The coding agent still
 depends on TypeBox. Global discovery
@@ -640,7 +640,7 @@ successful-response quota headers available to this bridge.
 Host-dependent checks:
 
 - [x] `bun run check:pi-baseline` passes (local lock/install integrity)
-- [ ] `bun run check:pi-compat` passes on Pi 1.6.0 (global declarations + isolated RPC)
+- [x] `bun run check:pi-compat` passes on Pi 1.10.0 (global declarations + isolated RPC)
 - [x] pi startup shows no pi-harness load errors
 - [ ] TUI-only: Claude-equivalent custom footer renders in an interactive pi
       session (`session_start`); resident child browser Down/focus behavior and
