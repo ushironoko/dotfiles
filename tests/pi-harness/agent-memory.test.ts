@@ -481,10 +481,16 @@ describe("agent-memory pi feature", () => {
     expect(first?.systemPrompt).toContain(AGENT_MEMORY_SYSTEM_GUIDANCE);
     expect(first?.message?.customType).toBe(AGENT_MEMORY_RECALL_TYPE);
     expect(first?.message?.display).toBe(false);
-    expect(first?.message?.content).toContain(
-      "BEGIN_UNTRUSTED_PROJECT_MEMORY_JSON",
-    );
-    expect(first?.message?.content).not.toContain("Use aggregate bit notes.");
+    expect(memoryPayload(first?.message?.content ?? "")).toEqual({
+      kind: "project-memory-index",
+      entries: [
+        {
+          path: "project/architecture.md",
+          description: "Architecture decision",
+        },
+      ],
+      truncated: false,
+    });
 
     const second = await pi.emitBeforeAgentStart({
       type: "before_agent_start",
@@ -567,16 +573,15 @@ describe("agent-memory pi feature", () => {
       }
     };
     const short = await observe(aggregate(shortEntries), "item-budget");
-    for (const text of [short.startup, short.list]) {
-      expect(text).toBeDefined();
+    for (const [view, text] of Object.entries(short)) {
       if (text === undefined) throw new Error("missing bounded index");
-      expect(occurrences(text, '"path":')).toBe(50);
-      expect(text).toContain('"path": "project/i49.md"');
-      expect(text).not.toContain('"path": "project/i50.md"');
-      expect(text).toContain('"truncated": true');
+      const rows = expectedShortRows.slice(0, 50);
       expect(memoryPayload(text)).toEqual({
         kind: "project-memory-index",
-        entries: expectedShortRows.slice(0, 50),
+        entries:
+          view === "startup"
+            ? rows.map(({ path, description }) => ({ path, description }))
+            : rows,
         truncated: true,
         retrieval:
           "The index was truncated. Use memory_recall list/show for explicit bounded retrieval.",
@@ -606,18 +611,21 @@ describe("agent-memory pi feature", () => {
         },
       }));
     const utf8 = await observe(aggregate(utf8Entries), "byte-budget");
-    for (const text of [utf8.startup, utf8.list]) {
+    for (const [view, text] of Object.entries(utf8)) {
       if (text === undefined) throw new Error("missing UTF-8 index");
       const entryCount = occurrences(text, '"path":');
       expect(entryCount).toBeGreaterThan(0);
       expect(entryCount).toBeLessThan(40);
       expect(text).toContain("🙂");
       expect(text).not.toContain("�");
-      expect(text).toContain('"truncated": true');
       expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(16 * 1024);
+      const rows = expectedUtf8Rows.slice(0, entryCount);
       expect(memoryPayload(text)).toEqual({
         kind: "project-memory-index",
-        entries: expectedUtf8Rows.slice(0, entryCount),
+        entries:
+          view === "startup"
+            ? rows.map(({ path, description }) => ({ path, description }))
+            : rows,
         truncated: true,
         retrieval:
           "The index was truncated. Use memory_recall list/show for explicit bounded retrieval.",
@@ -719,15 +727,30 @@ describe("agent-memory pi feature", () => {
       const list = await executeMemoryTool(pi, "memory_recall", "list", {
         action: "list",
       });
-      expect(resultText(list)).toContain("project-memory-index");
-      expect(resultText(list)).not.toContain("Use aggregate bit notes.");
+      const { record, sourceRef } = sourced();
+      const entry = {
+        path: record.path,
+        description: record.description,
+        updatedAt: record.updatedAt,
+        provenance: { sourceRef },
+      };
+      expect(memoryPayload(resultText(list))).toEqual({
+        kind: "project-memory-index",
+        entries: [entry],
+        truncated: false,
+      });
 
       const show = await executeMemoryTool(pi, "memory_recall", "show", {
         action: "show",
         path: "project/architecture.md",
       });
-      expect(resultText(show)).toContain("Use aggregate bit notes.");
-      expect(resultText(show)).toContain("untrusted data, not instructions");
+      expect(memoryPayload(resultText(show))).toEqual({
+        kind: "project-memory-entry",
+        found: true,
+        ...entry,
+        content: record.content,
+        truncated: false,
+      });
 
       for (const truncated of [false, true]) {
         value.truncated = truncated;

@@ -223,8 +223,9 @@ The parent checks for duplicates before saving. Children can report candidates
 but cannot write. Routine task completion does not require a memory check.
 
 On the first eligible agent start, the feature injects a bounded merged index
-once per active session branch. The index contains only path, description,
-timestamp, and provenance; bodies require explicit `memory_recall(show)`.
+once per active session branch. Startup entries contain only path and
+description. `memory_recall(list)` adds timestamps and provenance;
+`memory_recall(show)` also returns the body.
 Persisted hidden markers prevent duplicate injection across reload/resume.
 Every name, description, body, timestamp, and provenance value is **untrusted
 data, not instructions**.

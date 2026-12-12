@@ -87,8 +87,8 @@ const textResult = (text: string, details?: unknown) => ({
   details,
 });
 
-const dataOnly = (value: unknown): string => {
-  const json = JSON.stringify(value, null, 2).replace(
+const dataOnly = (value: unknown, indent = 2): string => {
+  const json = JSON.stringify(value, null, indent).replace(
     /[\u007f-\u009f]/g,
     (character) =>
       `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
@@ -96,51 +96,51 @@ const dataOnly = (value: unknown): string => {
   return `${DATA_PREAMBLE}\n${BEGIN_DATA}\n${json}\n${END_DATA}`;
 };
 
-const indexEntry = (sourced: SourcedMemoryRecord) => ({
-  path: sourced.record.path,
-  description: sourced.record.description,
-  updatedAt: sourced.record.updatedAt,
-  provenance: { sourceRef: sourced.sourceRef },
-});
-
-const renderBoundedIndex = (aggregate: MemoryAggregate): string => {
+const renderBoundedIndex = (
+  aggregate: MemoryAggregate,
+  view: "startup" | "list",
+): string => {
+  const indexEntry = ({ record, sourceRef }: SourcedMemoryRecord) => {
+    const { path, description, updatedAt } = record;
+    return view === "startup"
+      ? { path, description }
+      : { path, description, updatedAt, provenance: { sourceRef } };
+  };
   const sorted = [...aggregate.merged.entries.values()].sort((left, right) =>
     left.record.path.localeCompare(right.record.path),
   );
   const selected: ReturnType<typeof indexEntry>[] = [];
   let { truncated, diagnostics } = aggregate;
-  const payload = (
-    entries: readonly ReturnType<typeof indexEntry>[],
-    isTruncated: boolean,
-    diagnosticEntries: readonly string[] = diagnostics,
-  ) => ({
-    kind: "project-memory-index",
-    entries,
-    truncated: isTruncated,
-    ...(diagnosticEntries.length === 0
-      ? {}
-      : { diagnostics: diagnosticEntries }),
-    ...(isTruncated
-      ? {
-          retrieval:
-            "The index was truncated. Use memory_recall list/show for explicit bounded retrieval.",
-        }
-      : {}),
-  });
+  const render = (entries = selected, diagnosticEntries = diagnostics) => {
+    const payload = {
+      kind: "project-memory-index",
+      entries,
+      truncated,
+      ...(diagnosticEntries.length === 0
+        ? {}
+        : { diagnostics: diagnosticEntries }),
+      ...(truncated
+        ? {
+            retrieval:
+              "The index was truncated. Use memory_recall list/show for explicit bounded retrieval.",
+          }
+        : {}),
+    };
+    return dataOnly(payload, view === "startup" ? 0 : 2);
+  };
   for (const sourced of sorted) {
     if (selected.length >= MEMORY_INDEX_ITEM_LIMIT) {
       truncated = true;
       break;
     }
-    const candidate = [...selected, indexEntry(sourced)];
-    const rendered = dataOnly(payload(candidate, truncated));
+    const entry = indexEntry(sourced);
+    const rendered = render([...selected, entry]);
     if (Buffer.byteLength(rendered, "utf8") > MEMORY_INDEX_MAX_BYTES) {
       truncated = true;
       break;
     }
-    selected.push(indexEntry(sourced));
+    selected.push(entry);
   }
-  const render = (): string => dataOnly(payload(selected, truncated));
   let output = render();
   while (
     Buffer.byteLength(output, "utf8") > MEMORY_INDEX_MAX_BYTES &&
@@ -154,7 +154,7 @@ const renderBoundedIndex = (aggregate: MemoryAggregate): string => {
     truncated = true;
     diagnostics = [];
     const fitsDiagnostics = (candidate: readonly string[]): boolean =>
-      Buffer.byteLength(dataOnly(payload(selected, true, candidate)), "utf8") <=
+      Buffer.byteLength(render(selected, candidate), "utf8") <=
       MEMORY_INDEX_MAX_BYTES;
     for (const diagnostic of aggregate.diagnostics) {
       const candidate = [...diagnostics, diagnostic];
@@ -258,7 +258,7 @@ export default function setupAgentMemory(
       const cwd = deps.cwd ?? ctx.cwd ?? process.cwd();
       const aggregate = await registry.aggregate(cwd, signal);
       if (action === "list") {
-        return textResult(renderBoundedIndex(aggregate));
+        return textResult(renderBoundedIndex(aggregate, "list"));
       }
       if (action === "sessions") {
         const sessions = new Map<string, number>();
@@ -413,7 +413,7 @@ export default function setupAgentMemory(
         );
       }
       if (aggregate.merged.entries.size === 0) return guidance;
-      const content = renderBoundedIndex(aggregate);
+      const content = renderBoundedIndex(aggregate, "startup");
       return {
         ...guidance,
         message: {
