@@ -312,12 +312,11 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
-`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.1` and
+`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.4` and
 constructs a resident `HearthEngine` in the parent. Managed Node subagents and
-workflow tasks use dedicated `child_process` IPC channels to that Engine. The
-Bun patch for `0.3.1` backports only `shared.mjs` and its declarations; remove
-the patch when upgrading to a release containing this API. Run `bun install`
-and restart Pi after updating both extensions.
+workflow tasks use dedicated `child_process` IPC channels to that Engine via
+`@hearthdev/napi/shared.mjs`. Run `bun install` and restart Pi after updating
+both extensions.
 
 For explicit profiles containing only `read`, `grep`, `find`, `ls`, `edit`,
 `write`, `hearth_graph` and `bash`, both ends enforce the selected subset.

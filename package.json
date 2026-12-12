@@ -32,7 +32,7 @@
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@clack/prompts": "0.11.0",
-    "@hearthdev/napi": "0.3.1",
+    "@hearthdev/napi": "0.3.4",
     "@ox-content/napi": "3.8.2",
     "@resvg/resvg-js": "2.6.2",
     "c12": "3.2.0",
@@ -57,8 +57,5 @@
     "prettier": "3.6.2",
     "typescript": "7.1.0-beta",
     "vitest": "3.2.4"
-  },
-  "patchedDependencies": {
-    "@hearthdev/napi@0.3.1": "patches/@hearthdev%2Fnapi@0.3.1.patch"
   }
 }
