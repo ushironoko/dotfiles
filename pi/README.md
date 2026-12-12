@@ -600,8 +600,9 @@ Restart or reload Pi after changing the roster so the tool descriptions refresh.
 - `codex-reviewer` and a local `scout` (if installed) get only read tools.
   Pass the diff or file references needed for review. They cannot run Git.
 - `codex-runner` handles scoped changes. Send concurrent runners through
-  `workflow` with disjoint `writeScope` entries. These are checked for overlap
-  and included in the assignment. They do not impose filesystem confinement.
+  `workflow` with disjoint `writeScope` entries. Relative scopes are compared
+  from each runner's verified working directory. This checks the assignment
+  before launch; it does not impose filesystem confinement.
 - `codex-poc` runs only via `workflow` with `isolation: "worktree"`. Pi creates
   and validates a linked worktree and leaves it for review.
 - Workflow stages run in sequence. Failed tasks are reported to the parent.

@@ -462,6 +462,131 @@ describe("pi-harness workflow", () => {
     );
   });
 
+  const runner = (scope: string, cwd?: string) => ({
+    agentType: "codex-runner",
+    task: "implement",
+    writeScope: [scope],
+    cwd,
+  });
+
+  test.each(["pkg/src/a.ts", "./PKG//src/**"])(
+    "rejects %s against a nested runner's canonical cwd before any stage starts",
+    async (scope) => {
+      const home = await makeTempDirectory("pi-workflow-overlap");
+      await writeAgents(home, ["codex-runner", "codex-poc"]);
+      const alias = join(home, "alias");
+      await fs.mkdir(join(home, "pkg"));
+      await fs.symlink(join(home, "pkg"), alias);
+      const { records, spawnFn } = makeSpawnFn(() => ({ text: "never" }));
+      const pi = createFakePi({ cwd: home });
+      const created: string[] = [];
+      setupWorkflow(pi, makeConfig(home), {
+        spawnFn,
+        createWorktree: async (_cwd, name) => {
+          created.push(name);
+          return join(home, name);
+        },
+      });
+      const stages = [
+        {
+          mode: "single",
+          tasks: [
+            { agentType: "codex-poc", task: "poc", isolation: "worktree" },
+          ],
+        },
+        {
+          mode: "fanout",
+          tasks: [runner(scope), runner("src/a.ts", alias)],
+        },
+      ];
+      await expect(
+        executeTool(findWorkflowTool(pi.tools), { stages }, pi.ctx),
+      ).rejects.toThrow(
+        /stages\[1\].*writeScope overlap.*tasks\[0\].*tasks\[1\]/,
+      );
+      expect(created).toHaveLength(0);
+      expect(records).toHaveLength(0);
+    },
+  );
+
+  test.each(["index.ts", "*.ts"])(
+    "allows identical %s assignments in disjoint literal cwds",
+    async (scope) => {
+      const home = await makeTempDirectory("pi-workflow-disjoint");
+      await writeAgents(home, ["codex-runner"]);
+      const cwds = [join(home, "[pkg]", "a"), join(home, "[pkg]", "ab")];
+      for (const cwd of cwds) await fs.mkdir(cwd, { recursive: true });
+      const { records, spawnFn } = makeSpawnFn(() => ({ text: "ok" }));
+      const pi = createFakePi({ cwd: home });
+      setupWorkflow(pi, makeConfig(home), { spawnFn });
+      const tasks = cwds.map((cwd) => runner(scope, cwd));
+      await executeTool(
+        findWorkflowTool(pi.tools),
+        { stages: [{ mode: "fanout", tasks }] },
+        pi.ctx,
+      );
+      expect(records.map((record) => record.options.cwd).sort()).toEqual(
+        await Promise.all(cwds.map((cwd) => fs.realpath(cwd))),
+      );
+    },
+  );
+
+  test("checks a provisioned worktree's actual cwd before the stage spawns", async () => {
+    const home = await makeTempDirectory("pi-workflow-scope-worktree");
+    await writeAgents(home, ["codex-runner"]);
+    const { records, spawnFn } = makeSpawnFn(() => ({ text: "never" }));
+    const pi = createFakePi({ cwd: home });
+    setupWorkflow(pi, makeConfig(home), {
+      spawnFn,
+      createWorktree: async (root) => join(root, "nested"),
+    });
+    const tasks = [
+      runner("nested/a.ts"),
+      { ...runner("a.ts"), isolation: "worktree" },
+    ];
+    await expect(
+      executeTool(
+        findWorkflowTool(pi.tools),
+        { stages: [{ mode: "fanout", tasks }] },
+        pi.ctx,
+      ),
+    ).rejects.toThrow("writeScope overlap");
+    expect(records).toHaveLength(0);
+  });
+
+  test("does not spawn a runner retargeted onto a sibling's scope after preflight", async () => {
+    const home = await makeTempDirectory("pi-workflow-scope-swap");
+    await writeAgents(home, ["codex-runner"]);
+    const alias = join(home, "alias");
+    const pkg = join(home, "pkg");
+    await fs.mkdir(pkg);
+    await fs.symlink(home, alias);
+    const first = createControlledProcess();
+    const spawned: string[] = [];
+    const pi = createFakePi({ cwd: home });
+    setupWorkflow(pi, makeConfig(home), {
+      maxConcurrency: 1,
+      spawnFn: (_command, _args, options) => {
+        spawned.push(options.cwd);
+        return spawned.length === 1 ? first.process : createScriptedProcess({});
+      },
+    });
+    const tasks = [runner("pkg/a.ts"), runner("a.ts", alias)];
+    const run = executeTool(
+      findWorkflowTool(pi.tools),
+      { stages: [{ mode: "fanout", tasks }] },
+      pi.ctx,
+    );
+    await first.ready;
+    await fs.unlink(alias);
+    await fs.symlink(pkg, alias);
+    first.finish("ok");
+    const result = getResult(await run);
+    expect(result.details.succeeded).toBe(1);
+    expect(result.text).toContain("writeScope overlap");
+    expect(spawned).toEqual([await fs.realpath(home)]);
+  });
+
   test("runs 32 children concurrently and queues the 33rd", async () => {
     const home = await makeTempDirectory("pi-workflow-large-fanout");
     await writeAgents(home, ["codex-reviewer"]);
