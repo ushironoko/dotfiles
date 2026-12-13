@@ -151,105 +151,104 @@ gls() {
   ghq list
 }
 
-# Change directory to repository (interactive)
-# -f オプションで頻度順表示（デフォルトは最近使った順）
-gcd() {
-  # zshのジョブ制御通知を抑制（関数スコープのみ）
-  [[ -n "$ZSH_VERSION" ]] && setopt local_options no_monitor no_notify
-
-  local frequency_mode=false
-  if [[ "$1" == "-f" ]]; then
-    frequency_mode=true
-    shift
-  fi
-
-  local tmp_dir=$(mktemp -d)
-  local ghq_root=$(ghq root)
-  local histfile="$GHQ_SELECT_HISTFILE"
-
-  local _gcd_pids=()
-
-  # 全ソースを並列で収集（findベースで高速化: ghq list/gwq listはVCSチェックで遅い）
-  find "$ghq_root" -maxdepth 4 -name '.git' -type d 2>/dev/null \
-    | sed "s|$ghq_root/||;s|/\.git$||" | grep github.com | sort -u > "$tmp_dir/ghq" &
-  _gcd_pids+=($!)
-
-  # git worktree一覧（findベースで高速化: gwq list -gは内部git操作で遅い）
+# 履歴を先に流し、未選択のリポジトリを後ろに追加する。
+_gcd_repos() {
+  local root=$1 order=$2 histfile=$3 git_dir repo
   {
-    local gwq_basedir="${GWQ_BASEDIR:-$(command -v gwq &>/dev/null && gwq config get worktree.basedir 2>/dev/null | sed "s|^~|$HOME|")}"
-    if [[ -d "$gwq_basedir" ]]; then
-      find "$gwq_basedir" -maxdepth 5 -name '.git' -type f 2>/dev/null | while IFS= read -r git_file; do
-        local dir=$(dirname "$git_file")
-        local gitdir=$(sed 's/gitdir: //' "$git_file")
-        if [[ -f "$gitdir/HEAD" ]]; then
-          local ref=$(cat "$gitdir/HEAD")
-          echo "⎇ ${ref#ref: refs/heads/} → $dir"
-        else
-          echo "⎇ $(basename "$dir") → $dir"
-        fi
-      done
+    if [[ -f "$histfile" ]]; then
+      if [[ $order == frequency ]]; then
+        awk '{ n[$0]++ } END { for (r in n) print n[r] "\t" r }' "$histfile" | sort -rn | cut -f2-
+      else
+        awk '{ lines[NR]=$0 } END { for (i=NR; i>0; i--) print lines[i] }' "$histfile"
+      fi
     fi
-  } > "$tmp_dir/gwq" 2>/dev/null &
-  _gcd_pids+=($!)
+    # リポジトリの中身を列挙せず .git だけを直接調べる。
+    for git_dir in "$root"/github.com/.git "$root"/github.com/{*,*/*}/.git; do
+      [[ -d "$git_dir" ]] || continue
+      repo=${git_dir%/.git}
+      printf '%s\n' "${repo#"$root"/}"
+    done | sort
+  } | awk 'length && !seen[$0]++ { print; fflush() }'
+}
 
-  wait "${_gcd_pids[@]}"
+# zsh は $(<file) で一括読み込み。macOS の Bash 3.2 では fork を避けるため read を使う。
+_gcd_read_ref() {
+  if [[ -n ${ZSH_VERSION:-} ]]; then
+    REPLY=$(<"$1")
+  else
+    IFS= read -r < "$1" || [[ -n $REPLY ]]
+  fi
+}
 
-  # ghqエントリを履歴順に並べ替え
-  if [[ -f "$histfile" ]]; then
-    if [[ "$frequency_mode" == true ]]; then
-      # 頻度順（使用回数の多い順）
-      (sort "$histfile" | uniq -c | sort -nr | awk '{print $2}'; cat "$tmp_dir/ghq") | awk '!seen[$0]++' > "$tmp_dir/ghq_sorted"
+_gcd_worktrees() {
+  local base=${GWQ_BASEDIR:-} git_file dir gitdir ref REPLY
+  if [[ -z $base ]]; then
+    base=$(gwq config get worktree.basedir 2>/dev/null) || return 0
+    base=${base/#\~/$HOME}
+  fi
+  [[ -d $base ]] || return 0
+
+  # 従来の maxdepth 5 と同じ範囲。各 worktree につき外部コマンドを起動しない。
+  for git_file in "$base"/.git "$base"/{*,*/*,*/*/*,*/*/*/*}/.git; do
+    [[ -f $git_file ]] || continue
+    dir=${git_file%/.git}
+    _gcd_read_ref "$git_file" || continue
+    gitdir=${REPLY#gitdir: }
+    [[ $gitdir == /* ]] || gitdir=$dir/$gitdir
+    if [[ -f $gitdir/HEAD ]] && _gcd_read_ref "$gitdir/HEAD"; then
+      ref=${REPLY#ref: refs/heads/}
     else
-      # 最近使った順（デフォルト）
-      (revcat "$histfile"; cat "$tmp_dir/ghq") | awk '!seen[$0]++' > "$tmp_dir/ghq_sorted"
+      ref=${dir##*/}
     fi
-  else
-    cp "$tmp_dir/ghq" "$tmp_dir/ghq_sorted"
+    printf '⎇ %s → %s\n' "$ref" "$dir"
+  done
+}
+
+# ghq root の問い合わせだけシェル内で再利用。候補と HEAD は毎回読み直す。
+_GCD_GHQ_ROOT=
+gcd() {
+  local ghq_root=${GHQ_ROOT:-${_GCD_GHQ_ROOT:-}}
+  local histfile=${GHQ_SELECT_HISTFILE:-$HOME/.cache/.ghq_fzf_history}
+  local order=recent selected
+  [[ ${1:-} == -f ]] && order=frequency
+  [[ $histfile == /* ]] || histfile=$PWD/$histfile
+  if [[ $ghq_root != /* ]]; then
+    ghq_root=$(ghq root) || return 1
+    [[ -n $ghq_root ]] || return 1
+    [[ -n ${GHQ_ROOT:-} ]] || _GCD_GHQ_ROOT=$ghq_root
   fi
 
-  # 結合: repos (履歴順) → worktrees
-  local combined
-  combined=$(cat "$tmp_dir/ghq_sorted" "$tmp_dir/gwq" 2>/dev/null | sed '/^$/d')
-  rm -rf "$tmp_dir"
-
-  [[ -z "$combined" ]] && return
-
-  # fzfヘッダ
-  local header="ghq repositories"
-  if [[ "$frequency_mode" == true ]]; then
-    header="$header (frequency order)"
-  else
-    header="$header (recent order)"
-  fi
-
-  # READMEプレビュー
+  # shellcheck disable=SC2016 # fzf のプレビューシェルで展開する
   local preview_cmd='
     selected={}
-    ghq_root="'"$ghq_root"'"
-    if [[ "$selected" == ⎇* ]]; then
-      dir=$(echo "$selected" | sed "s/.*→ //")
-      head -n200 "$dir/README.md" 2>/dev/null || echo "No README.md"
-    else
-      head -n200 "${ghq_root}/${selected}/README.md" 2>/dev/null || echo "No README.md"
-    fi
+    case "$selected" in
+      ⎇*) dir=${selected#* → } ;;
+      *) dir=$GCD_ROOT/$selected ;;
+    esac
+    head -n200 "$dir/README.md" 2>/dev/null || echo "No README.md"
   '
 
-  local selected=$(echo "$combined" | fzf \
-    --height 40% \
-    --reverse \
-    --header "$header" \
-    --preview "$preview_cmd" \
-    --preview-window "right:40%")
-  [[ -z "$selected" ]] && return
+  # 並列で収集し、表示順は cat で固定。早期選択時の SIGPIPE より fzf の終了状態を優先する。
+  selected=$(
+    if [[ -n ${ZSH_VERSION:-} ]]; then
+      setopt null_glob glob_dots
+    else
+      shopt -s nullglob dotglob
+    fi
+    set +o pipefail
+    cat <(_gcd_repos "$ghq_root" "$order" "$histfile") <(_gcd_worktrees) |
+      GCD_ROOT="$ghq_root" fzf --exit-0 --height 40% --reverse \
+        --header "ghq repositories ($order order)" \
+        --preview "$preview_cmd" --preview-window "right:40%"
+  ) || return 0
+  [[ -n $selected ]] || return 0
 
-  if [[ "$selected" == ⎇* ]]; then
-    # git worktree: パスを抽出して移動
-    cd "$(echo "$selected" | sed 's/.*→ //')"
+  if [[ $selected == ⎇* ]]; then
+    cd -- "${selected#* → }" || return 1
   else
-    # ghq repository: 履歴に追記して移動
-    mkdir -p "$(dirname "$histfile")"
-    echo "$selected" >> "$histfile"
-    cd "$ghq_root/$selected"
+    cd -- "$ghq_root/$selected" || return 1
+    [[ -d ${histfile%/*} ]] || mkdir -p "${histfile%/*}"
+    printf '%s\n' "$selected" >> "$histfile"
   fi
 }
 
@@ -596,7 +595,7 @@ if [[ -n "$BASH_VERSION" ]]; then
   export -f fcd
   export -f revcat
   export -f gls
-  export -f gcd
+  export -f _gcd_repos _gcd_read_ref _gcd_worktrees gcd
   export -f ghcode
   export -f gget
   export -f gget-search
