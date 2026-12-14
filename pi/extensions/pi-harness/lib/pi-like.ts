@@ -128,9 +128,8 @@ export interface PiEventMap {
   session_before_tree: SessionBeforeTreeEvent;
   session_compact: GenericEvent;
   session_shutdown: GenericEvent;
-  // Provider hooks (V10): request payload before send, and status + headers
-  // before the stream is consumed. pi-harness only observes these (void
-  // results); payload mutation is out of scope.
+  model_select: { type: "model_select"; model: ModelLike };
+  // The request hook may replace the payload; the response hook only observes.
   before_provider_request: GenericEvent;
   after_provider_response: GenericEvent;
 }
@@ -172,7 +171,8 @@ export interface PiEventResultMap {
   session_before_tree: void;
   session_compact: void;
   session_shutdown: void;
-  before_provider_request: void;
+  model_select: void;
+  before_provider_request: Record<string, unknown> | void;
   after_provider_response: void;
 }
 
@@ -215,6 +215,7 @@ export interface ModelLike {
   id: string;
   name?: string;
   provider?: string;
+  api?: string;
 }
 
 export interface ContextUsageLike {
