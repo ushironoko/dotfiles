@@ -424,6 +424,15 @@ export class BackgroundInvocationManager {
     return this.records.size > 0;
   }
 
+  /** A queued result needs the parent to settle before it can start its turn. */
+  hasPendingResults(): boolean {
+    return (
+      this.hasActiveInvocations() ||
+      this.deliveryQueue.length > 0 ||
+      this.notificationAttempt?.phase === "submitted"
+    );
+  }
+
   killInvocationForRun(runId: string): ChildRunKillResult {
     const invocationId = this.registry.getInvocationIdForRun(runId);
     if (invocationId === undefined) return { status: "not-found" };

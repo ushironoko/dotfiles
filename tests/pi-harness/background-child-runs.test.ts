@@ -122,9 +122,14 @@ describe("background child-run manager", () => {
     expect(entries[0]?.customType).toBe(CHILD_RUN_COMPLETION_ENTRY);
     expect(messages).toEqual([]);
     expect(manager.hasActiveInvocations()).toBe(false);
+    expect(manager.hasPendingResults()).toBe(true);
 
     manager.markAgentSettled();
     expect(messages).toHaveLength(1);
+    expect(manager.hasPendingResults()).toBe(true);
+    manager.markAgentStarted();
+    manager.acknowledgeNotificationDelivery(started.invocationId);
+    expect(manager.hasPendingResults()).toBe(false);
     expect(messages[0]?.options).toEqual({
       triggerTurn: true,
       deliverAs: "followUp",
