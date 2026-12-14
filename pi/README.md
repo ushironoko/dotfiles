@@ -550,6 +550,45 @@ Pi uses a local OS effect sandbox, not Claude's server-side auto mode. There
 are no LSP plugins, and provider-log is a request/status logger (not full
 logproxy).
 
+## Session goals
+
+The parent harness provides one `/goal` per session branch. Start it while
+idle, with a concrete outcome and how to check it:
+
+```text
+/goal --tokens 100000 --time 30m --verify Fix the parser and run the parser tests
+/goal
+/goal pause
+/goal resume
+/goal resume --tokens 150000 --time 45m
+/goal history
+/goal clear
+```
+
+- Options precede the objective (up to 4,000 characters). Use `--` before an
+  objective that looks like an option or command. A new goal replaces the old
+  one. `/goal` shows status, consumption and the last report; `history` shows
+  the last ten goals on this branch. `clear` deselects without deleting history.
+- The worker calls `update_goal` alone with a final report (`complete`) or a
+  blocker (`blocked`). `--verify` checks completion reports in a separate,
+  tool-free call to the current model, using recent tool inputs and results
+  from this run. It cannot independently inspect files or run tests. Rejection
+  feeds back missing evidence; malformed output or failure pauses the goal.
+- Manual input or Esc pauses the goal. Restart, reload, fork and tree navigation
+  restore an active goal paused. Only explicit `resume` restarts it. Background
+  results take precedence over automatic continuations. Pausing does not kill
+  already dispatched child jobs or revoke existing permissions.
+- Each start/resume allows 20 automatic continuations. Three consecutive
+  attempts without a successful work tool stop as blocked. The inner tool loop
+  also stops after three failed batches or three identical calls and results.
+  These are not caps on model calls. `--time` accepts positive integer seconds,
+  minutes or hours (`s`, `m`, `h`) and includes active waiting time.
+- `--tokens` counts reported input, cache writes and output, including nested
+  usage on tool results (such as verification) and reported compaction usage.
+  Cache reads and separately running child processes are not counted. Usage is
+  checked after responses, not a hard billing ceiling. Both limits are optional
+  and cumulative across pauses; raise the total explicitly after exhaustion.
+
 ## BTW side questions
 
 `/btw <question>` immediately snapshots the active parent-session leaf and

@@ -35,6 +35,7 @@ import {
   WorktreeRemoveParameters,
 } from "../pi/schemas/bit-task";
 import { WorkflowParameters } from "../pi/schemas/workflow";
+import { UpdateGoalParameters } from "../pi/schemas/goal";
 import { AskUserQuestionParameters } from "../pi/schemas/ask-user-question";
 import {
   MemoryRecallParameters,
@@ -68,6 +69,7 @@ const TARGETS: Target[] = [
     },
   },
   { feature: "workflow", schemas: { WorkflowParameters } },
+  { feature: "goal", schemas: { UpdateGoalParameters } },
   { feature: "ask-user-question", schemas: { AskUserQuestionParameters } },
   {
     feature: "agent-memory",

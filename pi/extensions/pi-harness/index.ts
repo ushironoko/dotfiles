@@ -19,6 +19,7 @@ import setupAsukuNotify from "./features/asuku-notify/index";
 import setupAskUserQuestion from "./features/ask-user-question/index";
 import setupBtw from "./features/btw/index";
 import setupFastMode from "./features/fast-mode/index";
+import setupGoal from "./features/goal/index";
 import setupChildRuns from "./features/child-runs/index";
 import setupTrustPromptFeature from "./features/trust-prompt/index";
 
@@ -32,7 +33,7 @@ const setupHarness = (
   pi: PiLike,
   config: HarnessConfig,
   options: SetupHarnessOptions = {},
-): void => {
+) => {
   const {
     setupBashSandbox: createBashSandbox = setupBashSandboxFeature,
     setupAsuku = setupAsukuNotify,
@@ -121,10 +122,14 @@ const setupHarness = (
       },
     });
   }
+  return childRuns?.background;
 };
 
 const piHarness: ExtensionFactory = (pi): void => {
-  setupHarness(pi, loadConfig());
+  const config = loadConfig();
+  const background = setupHarness(pi, config);
+  // Goal continuation uses Pi's native actionable boundary, not the notification-only adapter.
+  if (!config.isChild) setupGoal(pi, background);
 };
 
 export { setupHarness };
