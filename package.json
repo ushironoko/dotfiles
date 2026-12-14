@@ -32,7 +32,7 @@
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.83",
     "@clack/prompts": "0.11.0",
-    "@hearthdev/napi": "0.3.4",
+    "@hearthdev/pi": "0.1.1",
     "@ox-content/napi": "3.8.2",
     "@resvg/resvg-js": "2.6.2",
     "c12": "3.2.0",
@@ -47,6 +47,7 @@
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-tui": "1.10.0",
+    "@hearthdev/napi": "0.3.4",
     "@prettier/plugin-oxc": "0.0.4",
     "@tskm/compiler": "0.7.0",
     "@tskm/core": "0.5.0",

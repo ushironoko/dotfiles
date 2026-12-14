@@ -24,14 +24,9 @@ export const CODEX_WEB_EXTENSION_ROOT = resolve(
   PI_EXTENSIONS_ROOT,
   "codex-web",
 );
-export const HEARTH_TOOLS_EXTENSION_ROOT = resolve(
-  PI_EXTENSIONS_ROOT,
-  "hearth-tools",
-);
 export const EXTENSION_ROOTS = [
   EXTENSION_ROOT,
   CODEX_WEB_EXTENSION_ROOT,
-  HEARTH_TOOLS_EXTENSION_ROOT,
 ] as const;
 
 // pi's extension loader aliases this documented root import to the copy bundled
@@ -44,14 +39,6 @@ const RUNTIME_IMPORTS_BY_ROOT = new Map<string, ReadonlySet<string>>([
       "@anthropic-ai/sandbox-runtime",
       "@earendil-works/pi-coding-agent",
       "@earendil-works/pi-tui",
-    ]),
-  ],
-  [
-    HEARTH_TOOLS_EXTENSION_ROOT,
-    new Set([
-      "@earendil-works/pi-coding-agent",
-      "@hearthdev/napi",
-      "@hearthdev/napi/shared.mjs",
     ]),
   ],
 ]);

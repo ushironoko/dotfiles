@@ -17,11 +17,11 @@ import {
   createHearthEditDefinition,
   createHearthGrepDefinition,
   createHearthReadDefinition,
-} from "../pi/extensions/hearth-tools/adapters";
+} from "@hearthdev/pi/src/adapters";
 import {
   HearthEngineGate,
   type PiToolSettings,
-} from "../pi/extensions/hearth-tools/engine";
+} from "@hearthdev/pi/src/engine";
 
 const DEFAULT_WARMUP_ITERATIONS = 8;
 const DEFAULT_READ_ITERATIONS = 200;
@@ -873,8 +873,8 @@ const main = async (): Promise<void> => {
     name: "repository",
     cwd: repositoryRoot,
     readPath: "bun.lock",
-    grepPath: "pi/extensions/hearth-tools",
-    grepPattern: "createHearth",
+    grepPath: "pi/extensions/pi-harness/features/subagent",
+    grepPattern: "requestHearthHost",
     grepGlob: "*.ts",
   };
   const synthetic = await createSyntheticWorkload(options);

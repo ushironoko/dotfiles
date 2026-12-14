@@ -6,7 +6,6 @@ import {
   CODEX_WEB_EXTENSION_ROOT,
   collectViolations,
   EXTENSION_ROOT,
-  HEARTH_TOOLS_EXTENSION_ROOT,
   scanExtension,
 } from "../../scripts/check-pi-imports";
 
@@ -72,28 +71,16 @@ describe("check-pi-imports self-containment analysis", () => {
     }
   });
 
-  test("allows only pi and Hearth package roots in hearth-tools", () => {
+  test("keeps Hearth behind the harness event protocol", () => {
     for (const specifier of [
-      "@earendil-works/pi-coding-agent",
+      "@hearthdev/pi",
       "@hearthdev/napi",
+      "@hearthdev/napi/shared.mjs",
     ]) {
-      expect(
-        collectViolations(
-          "index.ts",
-          join(HEARTH_TOOLS_EXTENSION_ROOT, "index.ts"),
-          `import { x } from ${JSON.stringify(specifier)};`,
-          HEARTH_TOOLS_EXTENSION_ROOT,
-        ),
-      ).toEqual([]);
+      expect(check(`import { x } from "${specifier}";`)[0]).toContain(
+        "disallowed bare import",
+      );
     }
-    expect(
-      collectViolations(
-        "index.ts",
-        join(HEARTH_TOOLS_EXTENSION_ROOT, "index.ts"),
-        'import { x } from "@hearthdev/napi/subpath";',
-        HEARTH_TOOLS_EXTENSION_ROOT,
-      )[0],
-    ).toContain("disallowed bare import");
   });
 
   test("does not grant the pi-harness runtime allowlist to codex-web", () => {
@@ -171,7 +158,7 @@ describe("check-pi-imports self-containment analysis", () => {
 describe("check-pi-imports scanExtension enumeration", () => {
   test("the managed extensions are self-contained", async () => {
     expect(await scanExtension(CODEX_WEB_EXTENSION_ROOT)).toEqual([]);
-    expect(await scanExtension(HEARTH_TOOLS_EXTENSION_ROOT)).toEqual([]);
+    expect(await scanExtension(EXTENSION_ROOT)).toEqual([]);
   });
 
   test("analyzes dotfile .ts and rejects escaping/broken symlinks", async () => {

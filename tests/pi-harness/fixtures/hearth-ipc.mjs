@@ -9,9 +9,7 @@ import { createEventBus } from "@earendil-works/pi-coding-agent";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { fsCache: false });
-const entry = fileURLToPath(
-  new URL("../../../pi/extensions/hearth-tools/index.ts", import.meta.url),
-);
+const entry = fileURLToPath(import.meta.resolve("@hearthdev/pi/src/index.ts"));
 const { setupHearthTools, HEARTH_OVERRIDE_TOOL_NAMES } =
   await jiti.import(entry);
 const { requestHearthHost, spawnAgent } = await jiti.import(

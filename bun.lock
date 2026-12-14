@@ -7,7 +7,7 @@
       "dependencies": {
         "@anthropic-ai/sandbox-runtime": "0.0.83",
         "@clack/prompts": "0.11.0",
-        "@hearthdev/napi": "0.3.4",
+        "@hearthdev/pi": "0.1.1",
         "@ox-content/napi": "3.8.2",
         "@resvg/resvg-js": "2.6.2",
         "c12": "3.2.0",
@@ -22,6 +22,7 @@
         "@earendil-works/pi-ai": "1.10.0",
         "@earendil-works/pi-coding-agent": "1.10.0",
         "@earendil-works/pi-tui": "1.10.0",
+        "@hearthdev/napi": "0.3.4",
         "@prettier/plugin-oxc": "0.0.4",
         "@tskm/compiler": "0.7.0",
         "@tskm/core": "0.5.0",
@@ -171,6 +172,8 @@
     "@hearthdev/napi-linux-arm64-gnu": ["@hearthdev/napi-linux-arm64-gnu@0.3.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-yi39m+XjPuQnWgQmMkYB39QtOtayNGXhMm8dd5y+yD2LJQygdHERbiAtaOzqWnwX/o+jIQC7mIhFoKfw90GzCw=="],
 
     "@hearthdev/napi-linux-x64-gnu": ["@hearthdev/napi-linux-x64-gnu@0.3.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-UlAifA/5bm4+9CLOMzWgd681QSCzwYIWcit14H5B4bhHStv6meXIxAdlU/HhZnbtb6vWP5oMwO2a//RYy8l5AQ=="],
+
+    "@hearthdev/pi": ["@hearthdev/pi@0.1.1", "", { "dependencies": { "@hearthdev/napi": "0.3.4" }, "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*", "typebox": "*" } }, "sha512-2by0//2HMlSgFN/Jn+45PgWarroN9JZmvDRkyBUhtrblpiTStjl+CgPVLPYLZYqYh9szsSV/p50T4CLMViEWKw=="],
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 

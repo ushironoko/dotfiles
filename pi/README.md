@@ -11,7 +11,8 @@ children of `~/.pi/agent` are linked. Local agents, auth and sessions stay in pl
 | `pi/settings.json`                     | `~/.pi/agent/settings.json`                | filtered live settings file |
 | `pi/instructions.md`                   | `~/.pi/agent/AGENTS.md`                    | dotfiles file symlink       |
 | `pi/extensions/pi-harness`             | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink  |
-| `pi/extensions/hearth-tools`           | `~/.pi/agent/extensions/hearth-tools`      | dotfiles directory symlink  |
+| `node_modules/@hearthdev/pi`           | `~/.pi/agent/extensions/hearth-tools`      | package directory symlink   |
+| `node_modules/@hearthdev`              | `~/.pi/agent/node_modules/@hearthdev`      | native dependency symlink   |
 | `pi/extensions/codex-web`              | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink  |
 | `pi/themes/transparent-dark.json`      | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink       |
 | `pi/agents`                            | `~/.pi/agent/agents`                       | three selective role links  |
@@ -131,9 +132,8 @@ is the no-extra-cost alternative for evaluation.
 
 The umbrella extension (`extensions/pi-harness/index.ts`) composes the hook
 bridge, Bash OS sandbox, and asuku confirmation bridge with the other harness
-features. `hearth-tools` is a separate extension that replaces the execution of
-pi's `read`, `write`, `edit`, `bash`, and `grep` while preserving their public
-schemas and built-in renderers. `codex-web` is separate because it owns provider
+features. `@hearthdev/pi` replaces Pi's `read`, `write`, `edit`, `bash`, `grep`,
+and `find` and adds `hearth_graph`. `codex-web` is separate because it owns provider
 credentials and network traffic. Feature toggles live in the machine-local
 `~/.pi/agent/pi-harness.local.json`:
 
@@ -312,11 +312,31 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
-`pi/extensions/hearth-tools` pins `@hearthdev/napi` exactly to `0.3.4` and
-constructs a resident `HearthEngine` in the parent. Managed Node subagents and
-workflow tasks use dedicated `child_process` IPC channels to that Engine via
-`@hearthdev/napi/shared.mjs`. Run `bun install` and restart Pi after updating
-both extensions.
+Bun installs [`@hearthdev/pi` 0.1.1](https://www.npmjs.com/package/@hearthdev/pi/v/0.1.1)
+from the lockfile. Pi discovers the package's `pi.extensions` manifest via the
+`hearth-tools` link. **Do not also run `pi install npm:@hearthdev/pi`**: a second
+copy would compete for the same tools.
+
+**Exit all Pi processes before migrating an existing checkout.** Replacing a
+live extension link trips Hearth's tool ownership check and terminates the
+old session. Run the following from the dotfiles root in a separate shell.
+It replaces only the old dotfiles-managed link. Then start Pi again.
+
+```sh
+bun install --frozen-lockfile && (
+  link="$HOME/.pi/agent/extensions/hearth-tools"
+  if [ "$(readlink "$link")" = "$PWD/pi/extensions/hearth-tools" ]; then
+    unlink "$link" && ln -s "$PWD/node_modules/@hearthdev/pi" "$link"
+  fi
+)
+```
+
+The package constructs a resident `HearthEngine` in the parent. Managed Node
+subagents and workflow tasks use dedicated `child_process` IPC channels to that
+engine via `@hearthdev/napi/shared.mjs`. The benchmark and IPC fixture use the
+same `@hearthdev/napi` version (0.3.4) as a development dependency.
+`bun run check:pi-compat` checks the published TypeScript against global Pi and
+verifies tool ownership using the two Hearth links in a temporary agent directory.
 
 For explicit profiles containing only `read`, `grep`, `find`, `ls`, `edit`,
 `write`, `hearth_graph` and `bash`, both ends enforce the selected subset.
@@ -326,15 +346,13 @@ canonical file mutation queue. Read-only tasks have no write handler. IPC is
 for trusted, same-user children, not a filesystem sandbox. A lost reply does
 not retry a mutation; inspect the file before repeating it. The child never
 receives the parent's shell, and its sandbox and environment stay local.
-`/reload` reuses the process Engine when every Engine option is unchanged. The
-0.3.0 integration uses a new v4 process slot, so a live reload cannot reuse a
-pre-0.3 Engine that lacks resident find and dependency prefetch. A config, cwd,
-or inherited shell change during reload fails with a bounded restart-required
+`/reload` reuses the process Engine when every Engine option is unchanged.
+A config, cwd, or inherited shell change during reload fails with a restart-required
 diagnostic instead of silently retaining old settings. BTW
 keeps extension/package discovery off but receives a custom Hearth-backed
 `read`; its active tools remain `read` and `ls`.
 
-The checked-in maximum-speed defaults are:
+The package defaults are:
 
 ```json
 {
@@ -379,7 +397,7 @@ state stale; the next graph sweep revalidates it rather than trusting old module
 edges. An `indeterminate` command is never retried automatically. In
 particular, a command that terminates its pooled warm shell may be indeterminate;
 set `warmShell: false` when exact signal-exit reporting is more important than
-shell reuse. Hearth 0.3.0 admits only eligible `/bin/sh -c` calls to that pool;
+shell reuse. Hearth admits only eligible `/bin/sh -c` calls to that pool;
 other configured shells preserve their semantics through a fresh process.
 
 Successful `read` calls (including BTW reads) enqueue their in-project file for
@@ -432,7 +450,7 @@ its 16 MiB search bound; the adapter preserves available matches but appends an
 explicit verification warning, including to an otherwise empty result.
 
 Bash streams once into pi's existing accumulator, preserving progress updates,
-tail truncation, and full-output files. Hearth 0.3.0 streams valid UTF-8 text,
+tail truncation, and full-output files. Hearth streams valid UTF-8 text,
 so invalid binary bytes are replacement-decoded and are not byte-identical in
 full-output files. Pi's full-output file contains every byte Hearth delivered;
 when Hearth reaches its 16 MiB native stream cap, the adapter appends an explicit

@@ -112,9 +112,9 @@ const withSchemaFixture = async (
     const schemaRoot = join(globalModules, schema);
     await Promise.all(
       [
-        ...["pi-harness", "hearth-tools", "codex-web"].map((name) =>
-          join(extensions, name),
-        ),
+        join(extensions, "pi-harness"),
+        join(extensions, "codex-web"),
+        join(localModules, "@hearthdev/pi/src"),
         join(localModules, ".bin"),
         join(localModules, "bun-types"),
         join(schemaRoot, "dist"),
@@ -952,9 +952,9 @@ describe("global declaration resolution guard", () => {
       const localSchema = join(dependencies, schema, "index.d.ts");
       const globalSchema = join(schemaRoot, "index.d.ts");
       for (const directory of [
-        ...["pi-harness", "hearth-tools", "codex-web"].map((name) =>
-          join(repo, "pi/extensions", name),
-        ),
+        join(repo, "pi/extensions/pi-harness"),
+        join(repo, "pi/extensions/codex-web"),
+        join(dependencies, "@hearthdev/pi/src"),
         dirname(localSchema),
         schemaRoot,
       ]) {

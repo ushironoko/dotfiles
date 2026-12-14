@@ -132,8 +132,9 @@ export const compileExtensionsAgainstGlobalPi = async (
         recursive: true,
       },
     );
+    // Compile the published TS against the captured global Pi, not local peers.
     await cp(
-      join(repoRoot, "pi/extensions/hearth-tools"),
+      join(localModules, "@hearthdev/pi/src"),
       join(sourceRoot, "hearth-tools"),
       { recursive: true },
     );

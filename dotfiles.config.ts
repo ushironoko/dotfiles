@@ -142,16 +142,14 @@ export default defineConfig({
       type: "directory",
     },
     {
-      source: "./pi/extensions/hearth-tools",
+      // Pi discovers the package's pi.extensions manifest through this link.
+      source: "./node_modules/@hearthdev/pi",
       target: "~/.pi/agent/extensions/hearth-tools",
       type: "directory",
     },
     {
-      // pi's jiti loader imports extensions through the symlink path above
-      // without realpath resolution, so hearth-tools' runtime
-      // import("@hearthdev/napi") walks up from ~/.pi/agent/extensions/…,
-      // never reaching this repo's node_modules. Publishing the @hearthdev
-      // scope at ~/.pi/agent/node_modules puts it on that walk-up chain.
+      // jiti resolves @hearthdev/napi and its platform binary from the
+      // extension symlink path, so keep the scope on the agent's lookup path.
       source: "./node_modules/@hearthdev",
       target: "~/.pi/agent/node_modules/@hearthdev",
       type: "directory",

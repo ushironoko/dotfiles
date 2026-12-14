@@ -7,10 +7,12 @@ import {
   mkdtemp,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import config from "../../dotfiles.config";
 import type { PiInstallation } from "./installation";
 import {
   runCommand,
@@ -18,7 +20,15 @@ import {
   terminateProcessGroup,
 } from "./process";
 
-const HEARTH_TOOLS = ["read", "write", "edit", "bash", "grep"];
+const HEARTH_TOOLS = [
+  "read",
+  "write",
+  "edit",
+  "bash",
+  "grep",
+  "find",
+  "hearth_graph",
+];
 
 const EXPECTED_TOOLS = [
   ...HEARTH_TOOLS,
@@ -160,7 +170,12 @@ const smokePath = (nodeExecutable: string): string => {
   return [...new Set(entries)].join(delimiter);
 };
 
-const probeSource = (command: string, marker: string): string => `
+const probeSource = (
+  command: string,
+  marker: string,
+  hearthEntry: string,
+): string => `
+import { realpathSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export default function compatProbe(pi: ExtensionAPI): void {
@@ -189,7 +204,7 @@ export default function compatProbe(pi: ExtensionAPI): void {
       if (missing.length > 0) throw new Error("missing tools: " + missing.join(", "));
       const wrongBackend = ${JSON.stringify(HEARTH_TOOLS)}.filter((name) => {
         const tool = allTools.find((candidate) => candidate.name === name);
-        return !tool?.sourceInfo.path.includes("hearth-tools");
+        return !tool?.sourceInfo.path || realpathSync(tool.sourceInfo.path) !== ${JSON.stringify(hearthEntry)};
       });
       if (wrongBackend.length > 0) throw new Error("non-Hearth tools: " + wrongBackend.join(", "));
       if (ctx.mode !== "rpc" || !ctx.hasUI || typeof ctx.shutdown !== "function") {
@@ -220,8 +235,24 @@ export const smokeGlobalPiRpc = async (
       mkdir(agentDir, { recursive: true }),
       mkdir(cwd, { recursive: true }),
     ]);
+    // Exercise the deployed package manifest and jiti's symlink lookup path.
+    for (const path of ["extensions/hearth-tools", "node_modules/@hearthdev"]) {
+      const mapping = config.mappings.find(
+        ({ target }) => target === `~/.pi/agent/${path}`,
+      );
+      if (!mapping || mapping.type !== "directory")
+        throw new Error(`missing Pi mapping: ${path}`);
+      const target = join(agentDir, path);
+      await mkdir(dirname(target), { recursive: true });
+      await symlink(join(options.repoRoot, mapping.source), target, "dir");
+    }
+    const hearthEntry = await realpath(
+      join(options.repoRoot, "node_modules/@hearthdev/pi/src/index.ts"),
+    );
     const probe = join(tempRoot, "probe.ts");
-    await writeFile(probe, probeSource(command, marker), { mode: 0o600 });
+    await writeFile(probe, probeSource(command, marker, hearthEntry), {
+      mode: 0o600,
+    });
 
     const nodeExecutable = await resolveNodeExecutable(options.nodeExecutable);
     const runtimeIdentity = await captureRuntimeIdentity(
@@ -234,7 +265,6 @@ export const smokeGlobalPiRpc = async (
       "rpc",
       "--no-session",
       "--no-approve",
-      "--no-extensions",
       "--no-skills",
       "--no-prompt-templates",
       "--no-themes",
@@ -243,8 +273,6 @@ export const smokeGlobalPiRpc = async (
       "pi-compat-smoke",
       "--model",
       "never-invoked",
-      "-e",
-      join(options.repoRoot, "pi/extensions/hearth-tools/index.ts"),
       "-e",
       join(options.repoRoot, "pi/extensions/pi-harness/index.ts"),
       "-e",
