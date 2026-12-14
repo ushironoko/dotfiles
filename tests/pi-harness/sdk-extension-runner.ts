@@ -45,5 +45,5 @@ export const createSdkExtensionRunner = async (
   );
   const errors: ExtensionError[] = [];
   runner.onError((error) => errors.push(error));
-  return { runner, sessionManager, errors };
+  return { runner, runtime: loaded.runtime, sessionManager, errors };
 };

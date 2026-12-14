@@ -18,6 +18,7 @@ import setupProviderLog from "./features/provider-log/index";
 import setupAsukuNotify from "./features/asuku-notify/index";
 import setupAskUserQuestion from "./features/ask-user-question/index";
 import setupBtw from "./features/btw/index";
+import setupFastMode from "./features/fast-mode/index";
 import setupChildRuns from "./features/child-runs/index";
 import setupTrustPromptFeature from "./features/trust-prompt/index";
 
@@ -112,6 +113,7 @@ const setupHarness = (
   if (config.features["ask-user-question"]) setupAskUserQuestion(pi);
   if (!config.isChild) {
     setupBtw(pi);
+    setupFastMode(pi);
     pi.registerCommand("exit", {
       description: "Quit pi when idle",
       handler: async (_args, ctx) => {

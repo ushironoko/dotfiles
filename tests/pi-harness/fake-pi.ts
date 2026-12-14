@@ -105,6 +105,7 @@ interface HandlerStore {
   session_before_tree: PiEventHandler<"session_before_tree">[];
   session_compact: PiEventHandler<"session_compact">[];
   session_shutdown: PiEventHandler<"session_shutdown">[];
+  model_select: PiEventHandler<"model_select">[];
   before_provider_request: PiEventHandler<"before_provider_request">[];
   after_provider_response: PiEventHandler<"after_provider_response">[];
 }
@@ -135,7 +136,8 @@ export interface FakePi extends PiLike {
   emitSessionBeforeTree(payload: SessionBeforeTreeEvent): Promise<void>;
   emitSessionCompact(payload?: GenericEvent): Promise<void>;
   emitSessionShutdown(payload?: GenericEvent): Promise<void>;
-  emitBeforeProviderRequest(payload: GenericEvent): Promise<void>;
+  emitModelSelect(model: ModelLike): Promise<void>;
+  emitBeforeProviderRequest(event: GenericEvent): Promise<unknown>;
   emitAfterProviderResponse(payload: GenericEvent): Promise<void>;
   /** Tools registered via registerTool, in order. */
   readonly tools: ToolDefLike[];
@@ -205,6 +207,7 @@ export const createFakePi = (
     session_before_tree: [],
     session_compact: [],
     session_shutdown: [],
+    model_select: [],
     before_provider_request: [],
     after_provider_response: [],
   };
@@ -317,6 +320,7 @@ export const createFakePi = (
     session_before_tree: (handler) => store.session_before_tree.push(handler),
     session_compact: (handler) => store.session_compact.push(handler),
     session_shutdown: (handler) => store.session_shutdown.push(handler),
+    model_select: (handler) => store.model_select.push(handler),
     before_provider_request: (handler) =>
       store.before_provider_request.push(handler),
     after_provider_response: (handler) =>
@@ -469,10 +473,19 @@ export const createFakePi = (
     async emitSessionShutdown(payload = { type: "session_shutdown" }) {
       for (const handler of store.session_shutdown) await handler(payload, ctx);
     },
-    async emitBeforeProviderRequest(payload) {
-      for (const handler of store.before_provider_request) {
-        await handler(payload, ctx);
+    async emitModelSelect(model) {
+      ctx.model = model;
+      for (const handler of store.model_select) {
+        await handler({ type: "model_select", model }, ctx);
       }
+    },
+    async emitBeforeProviderRequest(event) {
+      let { payload } = event;
+      for (const handler of store.before_provider_request) {
+        const result = await handler({ ...event, payload }, ctx);
+        if (result !== undefined) payload = result;
+      }
+      return payload;
     },
     async emitAfterProviderResponse(payload) {
       for (const handler of store.after_provider_response) {

@@ -90,15 +90,18 @@ describe("pi-harness coordination browser composition", () => {
     );
   });
 
-  test("offers /exit in the parent independently of optional features", () => {
+  test("offers /exit and /fast only in the parent without optional features", () => {
     const parent = config("pi-composition-exit", {
       subagent: false,
       workflow: false,
       "bit-task": false,
     });
     const child = registration({ ...parent, isChild: true });
-    expect(registration(parent).commands.has("exit")).toBe(true);
-    expect(child.commands.has("exit")).toBe(false);
+    const { commands } = registration(parent);
+    for (const name of ["exit", "fast"]) {
+      expect(commands.has(name)).toBe(true);
+      expect(child.commands.has(name)).toBe(false);
+    }
   });
 
   test("registers the issue browser for bit-task only", async () => {

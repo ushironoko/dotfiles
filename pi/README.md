@@ -37,6 +37,13 @@ Select `transparent-dark` from `/settings` after installation. The theme keeps
 only the user-message background opaque; tool, skill/custom-message, and
 selection backgrounds use the terminal default background.
 
+Use `/fast` to toggle Codex fast mode, or `/fast on` and `/fast off` to set it
+explicitly. While the footer shows `Codex fast`, the parent requests
+`service_tier: "priority"` for the selected `openai-codex` model. This may
+consume more quota; the indicator shows the request preference, not whether
+OpenAI granted priority. Fast mode starts off and resets when leaving Codex,
+reloading extensions, or switching sessions. It does not change thinking level.
+
 Use `/exit` as an alternative to `/quit`. If Pi is busy, `/exit` waits for it
 to become idle before shutting down.
 
