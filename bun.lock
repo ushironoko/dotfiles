@@ -7,7 +7,7 @@
       "dependencies": {
         "@anthropic-ai/sandbox-runtime": "0.0.83",
         "@clack/prompts": "0.11.0",
-        "@hearthdev/pi": "0.1.1",
+        "@hearthdev/pi": "0.1.2",
         "@ox-content/napi": "3.8.2",
         "@resvg/resvg-js": "2.6.2",
         "c12": "3.2.0",
@@ -22,7 +22,7 @@
         "@earendil-works/pi-ai": "1.10.0",
         "@earendil-works/pi-coding-agent": "1.10.0",
         "@earendil-works/pi-tui": "1.10.0",
-        "@hearthdev/napi": "0.3.4",
+        "@hearthdev/napi": "0.3.6",
         "@prettier/plugin-oxc": "0.0.4",
         "@tskm/compiler": "0.7.0",
         "@tskm/core": "0.5.0",
@@ -163,17 +163,17 @@
 
     "@google/genai": ["@google/genai@3.6.1", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.6.5", "ws": "^8.21.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-DQIkZkl+VoZc+RUSaJ41vRuywjQDpP0t/oUf5/ddQhNW6JsPjVULW2EgHmuJ1mrr6ACtrmUdPlqtNXF1yfKySg=="],
 
-    "@hearthdev/napi": ["@hearthdev/napi@0.3.4", "", { "optionalDependencies": { "@hearthdev/napi-darwin-arm64": "0.3.4", "@hearthdev/napi-darwin-x64": "0.3.4", "@hearthdev/napi-linux-arm64-gnu": "0.3.4", "@hearthdev/napi-linux-x64-gnu": "0.3.4" } }, "sha512-TCxXMRlREnlqyPY2y8wMbA/gG/2JCAkWcFtnUVU868wqTacgXbnn02GG8PnBMrrb+MBoifj2NCpIj1g/XOD/1A=="],
+    "@hearthdev/napi": ["@hearthdev/napi@0.3.6", "", { "optionalDependencies": { "@hearthdev/napi-darwin-arm64": "0.3.6", "@hearthdev/napi-darwin-x64": "0.3.6", "@hearthdev/napi-linux-arm64-gnu": "0.3.6", "@hearthdev/napi-linux-x64-gnu": "0.3.6" } }, "sha512-DL3WxP8BbYD4ID2J5ilkdid9pg/+hDQNAbMaJoa3x9eb715Ijvys230sv3/ULRmj0OMsgtm3Urbdab0bwzmaHw=="],
 
-    "@hearthdev/napi-darwin-arm64": ["@hearthdev/napi-darwin-arm64@0.3.4", "", { "os": "darwin", "cpu": "arm64" }, "sha512-Ri0zkhrDaEqS79XygVpHMs18+ecY7efy0v/e1Do0Mbdv66xTWK39pPj1RvD66lgjvU37iKdIZTX54raZFItsrQ=="],
+    "@hearthdev/napi-darwin-arm64": ["@hearthdev/napi-darwin-arm64@0.3.6", "", { "os": "darwin", "cpu": "arm64" }, "sha512-0uTW1H281Tfj3sfGeWX9TdqrrlLg7gILb/N9PDbxlyDtmpQ/V4KMN5262VNwuqzpmUHMNdDtqwYWQ9B84YxJ7w=="],
 
-    "@hearthdev/napi-darwin-x64": ["@hearthdev/napi-darwin-x64@0.3.4", "", { "os": "darwin", "cpu": "x64" }, "sha512-ucaUGEsDA8VApmEXcudVcm8ac9hO2fa3OAFAB5Mj/Wvy/hCncGJmjlXpQ2mA8IcF3IFCsKjIDYiBelv8gN/c1A=="],
+    "@hearthdev/napi-darwin-x64": ["@hearthdev/napi-darwin-x64@0.3.6", "", { "os": "darwin", "cpu": "x64" }, "sha512-PSlneSHZ0cUWSkHRgke/EzPlAXJ9zuP45U/vWf3L4gPe7kSazo/ui4KL0WECEjPS00Yh/dQMWwLcEsjmXFmC9g=="],
 
-    "@hearthdev/napi-linux-arm64-gnu": ["@hearthdev/napi-linux-arm64-gnu@0.3.4", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-yi39m+XjPuQnWgQmMkYB39QtOtayNGXhMm8dd5y+yD2LJQygdHERbiAtaOzqWnwX/o+jIQC7mIhFoKfw90GzCw=="],
+    "@hearthdev/napi-linux-arm64-gnu": ["@hearthdev/napi-linux-arm64-gnu@0.3.6", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-mjfmE2zMgOvOu6pL1VhuYg4sKAIHZps5gHk4P7kA3IzeM3GVkUo6M2TCdSdQ2z7QtLnHShbvjJoJ7n3hR/enGQ=="],
 
-    "@hearthdev/napi-linux-x64-gnu": ["@hearthdev/napi-linux-x64-gnu@0.3.4", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-UlAifA/5bm4+9CLOMzWgd681QSCzwYIWcit14H5B4bhHStv6meXIxAdlU/HhZnbtb6vWP5oMwO2a//RYy8l5AQ=="],
+    "@hearthdev/napi-linux-x64-gnu": ["@hearthdev/napi-linux-x64-gnu@0.3.6", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-qaqKYgMqU8w7Wa0CSitMvVsO4xXJbfGsqQM4faBrlhHBTBA3ZWF0QUz3TW2X9sVi6FwjogDLKeyFa2TId7NELw=="],
 
-    "@hearthdev/pi": ["@hearthdev/pi@0.1.1", "", { "dependencies": { "@hearthdev/napi": "0.3.4" }, "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*", "typebox": "*" } }, "sha512-2by0//2HMlSgFN/Jn+45PgWarroN9JZmvDRkyBUhtrblpiTStjl+CgPVLPYLZYqYh9szsSV/p50T4CLMViEWKw=="],
+    "@hearthdev/pi": ["@hearthdev/pi@0.1.2", "", { "dependencies": { "@hearthdev/napi": "0.3.6" }, "peerDependencies": { "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*", "typebox": "*" } }, "sha512-OxB82rYWSVVlRW/4dBM6aSa0fobX002yFDuQ3uw+mGuxKafxHTLKC8pc7Cg1HJHG5kZWoqDiWySdtV3JvaOdQA=="],
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 

@@ -319,7 +319,7 @@ requests too; keep it off if sandbox escapes must be reviewed individually.
 
 ## Hearth-backed built-in tools
 
-Bun installs [`@hearthdev/pi` 0.1.1](https://www.npmjs.com/package/@hearthdev/pi/v/0.1.1)
+Bun installs [`@hearthdev/pi` 0.1.2](https://www.npmjs.com/package/@hearthdev/pi/v/0.1.2)
 from the lockfile. Pi discovers the package's `pi.extensions` manifest via the
 `hearth-tools` link. **Do not also run `pi install npm:@hearthdev/pi`**: a second
 copy would compete for the same tools.
@@ -341,7 +341,7 @@ bun install --frozen-lockfile && (
 The package constructs a resident `HearthEngine` in the parent. Managed Node
 subagents and workflow tasks use dedicated `child_process` IPC channels to that
 engine via `@hearthdev/napi/shared.mjs`. The benchmark and IPC fixture use the
-same `@hearthdev/napi` version (0.3.4) as a development dependency.
+same `@hearthdev/napi` version (0.3.6) as a development dependency.
 `bun run check:pi-compat` checks the published TypeScript against global Pi and
 verifies tool ownership using the two Hearth links in a temporary agent directory.
 
