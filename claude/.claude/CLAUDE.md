@@ -2,7 +2,7 @@
 
 ## Communication
 
-Unearth information that users haven't fully articulated, incorporate it into the requirements, and refine it.
+When a request is ambiguous, unearth the information the user hasn't fully articulated, incorporate it into the requirements, and refine them.
 
 ## Working rules
 
