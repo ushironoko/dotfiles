@@ -56,6 +56,6 @@ After two fixes fail the same gate, name and test their shared premise before a 
 
 Report what changed, why, the exact verification result, and remaining limits. Check the resulting files and side effects, not just a worker's summary or a green compiler. Match evidence to the user-visible claim. Do not claim a speedup from deleted code or a microbenchmark alone.
 
-Keep prose concrete and short. Use real symbols and paths. Do not add a comment-review agent or repeat the global comment policy. Use existing project-memory tools only for verified lasting lessons, not transient progress.
+Keep prose concrete. Use real symbols and paths. Do not add a comment-review agent or repeat the global comment policy. Use existing project-memory tools only for verified lasting lessons, not transient progress.
 
 No workflow grants permission to commit, push, open or merge a PR, send messages, deploy, remove worktrees, inspect unrelated private transcripts, or bypass a safety boundary. Follow the host's authorization rules. On pause, preserve the uncommitted work and checkpoint its location; do not create an unauthorized WIP commit.
