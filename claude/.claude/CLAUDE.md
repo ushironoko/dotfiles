@@ -38,7 +38,7 @@ These rules exist to prevent leaking confidential information and opening PRs ag
 - Before `gh pr create`:
   1. Verify the target repository with `gh repo view --json nameWithOwner`
   2. For a fork, confirm the PR targets the user's own repository, not upstream
-  3. Show the target repository and branch to the user and get explicit approval
+  3. Show the target repository and branch to the user and get explicit approval. When the project's own rules or memory allow opening PRs without approval, follow them; steps 1 and 2 still apply
 - In a fork, pass the user's repository explicitly: `gh pr create -R <owner/repo>`
 
 ### Confidential information

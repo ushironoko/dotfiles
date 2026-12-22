@@ -35,7 +35,7 @@ git add <file1> <file2> ...
 2. Analyze changes and create commit:
    - Follow the repository's existing commit message style
    - Focus on "why" not "what"
-   - **NEVER** include private repo names, org names, client names, or internal tool names
+   - Do not include private repo names, org names, client names, or internal tool names, because commit messages can leak confidential information
 
 ### Phase 3: Safety Verification
 
@@ -45,13 +45,13 @@ git add <file1> <file2> ...
 gh repo view --json nameWithOwner,isFork,parent
 ```
 
-Present to the user via AskUserQuestion:
+When the project's own rules or memory allow opening PRs without approval, check the points below yourself and continue without asking. Otherwise present them to the user via AskUserQuestion:
 
 - Target repository: `<owner/repo>`
 - Branch: `<source>` → `<target>`
 - If fork: confirm PR targets the user's own repo, NOT upstream
 
-**Wait for explicit user approval before proceeding.**
+When you asked, wait for explicit user approval before proceeding.
 
 ### Phase 4: Push and Create PR
 
@@ -59,15 +59,15 @@ Present to the user via AskUserQuestion:
 git push -u origin <branch-name>
 ```
 
-For forks, use `-R <owner/repo>` explicitly:
+Pass the repository confirmed in Phase 3 with `-R`, so that a fork never targets upstream:
 
 ```bash
-gh pr create --title "<title>" --body "<body>"
+gh pr create -R <owner/repo> --title "<title>" --body "<body>"
 ```
 
 - Title: under 70 characters
 - Body: derive from diff context and commit history — adapt format to the nature of the changes
-- **NEVER** include private information in title or body
+- Do not include private information in title or body, for the same reason as in commit messages
 
 ### Phase 5: Report
 
