@@ -59,10 +59,10 @@ When you asked, wait for explicit user approval before proceeding.
 git push -u origin <branch-name>
 ```
 
-For forks, use `-R <owner/repo>` explicitly:
+Pass the repository confirmed in Phase 3 with `-R`, so that a fork never targets upstream:
 
 ```bash
-gh pr create --title "<title>" --body "<body>"
+gh pr create -R <owner/repo> --title "<title>" --body "<body>"
 ```
 
 - Title: under 70 characters
