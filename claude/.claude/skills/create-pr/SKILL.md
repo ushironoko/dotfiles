@@ -45,13 +45,13 @@ git add <file1> <file2> ...
 gh repo view --json nameWithOwner,isFork,parent
 ```
 
-Present to the user via AskUserQuestion:
+When the project's own rules or memory allow opening PRs without approval, check the points below yourself and continue without asking. Otherwise present them to the user via AskUserQuestion:
 
 - Target repository: `<owner/repo>`
 - Branch: `<source>` → `<target>`
 - If fork: confirm PR targets the user's own repo, NOT upstream
 
-**Wait for explicit user approval before proceeding.**
+When you asked, wait for explicit user approval before proceeding.
 
 ### Phase 4: Push and Create PR
 
