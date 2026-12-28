@@ -28,6 +28,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { schemaToJsonSchema } from "@tskm/compiler";
 import { format, resolveConfig } from "prettier";
+import { SandboxRequestWriteParameters } from "../pi/schemas/bash-sandbox";
 import { SubagentParameters } from "../pi/schemas/subagent";
 import { SubagentStatusParameters } from "../pi/schemas/subagent-status";
 import {
@@ -56,6 +57,7 @@ interface Target {
 // schemas (TaskItemSchema, WorkflowStageParameters, ...) stay internal to the
 // tskm source and are inlined into their parent's JSON Schema.
 const TARGETS: Target[] = [
+  { feature: "bash-sandbox", schemas: { SandboxRequestWriteParameters } },
   { feature: "subagent", schemas: { SubagentParameters } },
   {
     feature: "child-runs",

@@ -259,6 +259,15 @@ loader/interpreter injection, every inherited `GIT_*`, token/secret variables,
 proxy credentials, and auth sockets are removed before the outer shell starts.
 Initialization, dependency, profile-discovery, provider-attachment, and wrapper
 failures block ordinary Bash; there is no unsandboxed fallback.
+`JAVA_HOME` is passed through from Pi's environment, but inherited
+`JAVA_TOOL_OPTIONS` is not. If necessary, set `JAVA_HOME` when launching Pi
+(for example, `JAVA_HOME="$(mise where java)" pi`).
+
+The pinned Bun patch for Sandbox Runtime lets **only `/bin/ps`** run without
+Seatbelt on macOS. macOS refuses to execute this setuid binary under the
+inherited profile. This allows process listings and RSS sampling but can also
+expose process arguments and environment variables. Run `bun install` after
+updating the patch and restart Pi. Linux is unchanged.
 
 Ordinary Bash can write the active verified worktree, session scratch, and the
 repository's Git common directory (including indexes, objects and refs). This
@@ -284,9 +293,39 @@ current interactive session and is denied without UI. `/sandbox` shows the
 active mode, write-root count, network mode, and a short profile fingerprint
 without exposing private paths.
 
-Only the machine-local `~/.pi/agent/pi-harness.local.json` can add trusted
-paths or additional domains; repository configuration cannot otherwise widen
-this boundary:
+On macOS, Seatbelt permits the Rex control socket at
+`~/Library/Application Support/rex/server.sock` for local panes and remote
+host lookup. Bash keeps `REX_BLOCK` for pane selection, not `REX_SERVER`.
+`rex -S HOST` still needs network approval for the remote endpoint unless it
+is already allowlisted. Any sandboxed process can use the Rex socket to read
+panes or run commands outside the sandbox through Rex. Linux keeps Unix
+sockets blocked because the runtime cannot allow an individual path there.
+
+For recurring writes outside the worktree, the interactive parent can request
+`sandbox_request_write`, for example:
+
+```json
+{
+  "paths": [
+    "~/results/run-42",
+    "~/.local/state/backups/run-42",
+    "/private/tmp/bench.*"
+  ]
+}
+```
+
+Pass up to eight existing user-owned directories as absolute or `~/` paths,
+not shell variables. macOS also accepts `/private/tmp/NAME.*` for future
+entries and their descendants without granting the whole temporary directory.
+The confirmation shows canonical paths and `**` for recursive prefix matches.
+Approval (including asuku Auto Approve) grants **all** subsequent sandboxed
+commands in the current session write and delete access there, subject to the
+existing denials. Reloading or ending the session drops these grants. The tool
+is unavailable to children and rejects requests without a UI.
+
+For persistent additions, only the machine-local
+`~/.pi/agent/pi-harness.local.json` can add trusted paths or additional domains;
+repository configuration cannot widen this boundary:
 
 ```json
 {

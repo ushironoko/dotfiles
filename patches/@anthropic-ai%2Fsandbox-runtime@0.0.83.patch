@@ -1,0 +1,14 @@
+diff --git a/dist/sandbox/macos-sandbox-utils.js b/dist/sandbox/macos-sandbox-utils.js
+index 0e598b612d84d24b09ec2ab0d7ccc9b009c9457b..7c78410e7b8bfcf14efdae41aad2fb05e17b0973 100644
+--- a/dist/sandbox/macos-sandbox-utils.js
++++ b/dist/sandbox/macos-sandbox-utils.js
+@@ -760,6 +760,9 @@ function generateSandboxProfile({ readConfig, libraryDenyEntries, writeConfig, h
+         '; Essential permissions - based on Chrome sandbox policy',
+         '; Process permissions',
+         '(allow process-exec)',
++        // macOS refuses to exec setuid ps under Seatbelt. Only the system ps
++        // may drop the inherited profile (process listing and child RSS).
++        '(allow process-exec (with no-sandbox) (literal "/bin/ps"))',
+         '(allow process-fork)',
+         '(allow process-info* (target same-sandbox))',
+         '(allow signal (target same-sandbox))',

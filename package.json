@@ -58,5 +58,8 @@
     "prettier": "3.6.2",
     "typescript": "7.1.0-beta",
     "vitest": "3.2.4"
+  },
+  "patchedDependencies": {
+    "@anthropic-ai/sandbox-runtime@0.0.83": "patches/@anthropic-ai%2Fsandbox-runtime@0.0.83.patch"
   }
 }

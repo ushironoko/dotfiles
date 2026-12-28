@@ -226,7 +226,7 @@ const initCheckout = (primary: string): void => {
 };
 
 describe("Bash sandbox profile", () => {
-  test("generates Seatbelt rules for local listeners and Go certificate verification", async () => {
+  test("generates Seatbelt rules for local listeners, Rex and Go certificate verification", async () => {
     const { runtimeConfig } = await buildBashSandboxProfile(
       "/repo",
       "/scratch",
@@ -244,8 +244,7 @@ describe("Bash sandbox profile", () => {
     const wrapped = wrapCommandWithSandboxMacOS({
       command: "true",
       needsNetworkRestriction: true,
-      allowLocalBinding,
-      allowMachLookup,
+      ...runtimeConfig.network,
       readConfig: undefined,
       writeConfig: undefined,
     });
@@ -253,11 +252,23 @@ describe("Bash sandbox profile", () => {
       '(allow mach-lookup (global-name "com.apple.trustd.agent"))',
     );
     expect(wrapped).not.toContain("(allow mach-lookup (global-name-prefix");
+    expect(
+      wrapped.split("\n").filter((line) => line.includes("with no-sandbox")),
+    ).toEqual(['(allow process-exec (with no-sandbox) (literal "/bin/ps"))']);
     expect(wrapped).toContain('(allow network-bind (local ip "*:*"))');
     expect(wrapped).toContain(
       '(allow network-outbound (remote ip "localhost:*"))',
     );
     expect(wrapped).not.toContain('(allow network-outbound (remote ip "*:*"))');
+    expect(
+      wrapped.split("\n").filter((line) => line.includes("remote unix-socket")),
+    ).toEqual(
+      process.platform === "darwin"
+        ? [
+            '(allow network-outbound (remote unix-socket (subpath "/home/test/Library/Application Support/rex/server.sock")))',
+          ]
+        : [],
+    );
   });
 
   test("grants the worktree, Git storage, scratch, narrow tool caches and trusted additions", async () => {
@@ -1000,6 +1011,72 @@ describe("Bash effect sandbox lifecycle", () => {
     );
   });
 
+  test("approves only dedicated canonical write roots and forgets them on session change", async () => {
+    const root = await setupTestDirectory("pi-write-request", [
+      "output",
+      "backup",
+    ]);
+    const runtime = setup();
+    const { pi, fakeManager } = runtime;
+    const tool = pi.tools.find(({ name }) => name === "sandbox_request_write");
+    if (!tool) throw new Error("missing write request tool");
+    const request = (paths: string[]) =>
+      Reflect.apply(tool.execute, undefined, [
+        "request",
+        { paths },
+        undefined,
+        undefined,
+        pi.ctx,
+      ]);
+    const start = () =>
+      pi.emitSessionStart({ type: "session_start", reason: "startup" });
+    try {
+      await start();
+      const output = join(root, "output");
+      const alias = join(root, "alias");
+      await symlink(output, alias);
+      const backup = join(root, "backup");
+      const paths = [alias, backup];
+      for (const invalid of [
+        "/",
+        "~/",
+        "/private/tmp/*",
+        "relative",
+        `${root}/*`,
+      ]) {
+        await expect(request([output, invalid])).rejects.toThrow();
+      }
+      pi.ctx.hasUI = false;
+      await expect(request(paths)).rejects.toThrow("interactive");
+      pi.ctx.hasUI = true;
+      expect(pi.confirmDialogs).toHaveLength(0);
+      pi.queueConfirm(false);
+      await expect(request(paths)).rejects.toThrow("not approved");
+      expect(fakeManager.updates).toHaveLength(0);
+      pi.queueConfirm(true);
+      await request(paths);
+      const approved = [await realpath(output), await realpath(backup)];
+      for (const path of approved)
+        expect(pi.confirmDialogs[1]?.message).toContain(path);
+      expect(fakeManager.updates[0]?.filesystem.allowWrite).toEqual([
+        ...profile().writableRoots,
+        ...approved,
+      ]);
+      await request(paths);
+      expect(pi.confirmDialogs).toHaveLength(2);
+      await pi.emitSessionShutdown();
+      await start();
+      pi.ctx.ui.confirm = async () => {
+        await pi.emitSessionShutdown();
+        return true;
+      };
+      await expect(request(paths)).rejects.toThrow("changed during approval");
+      expect(fakeManager.updates).toHaveLength(1);
+    } finally {
+      await cleanupTestDirectory(root);
+    }
+  });
+
   test("memoizes interactive host decisions and denies without UI", async () => {
     const interactive = setup();
     interactive.pi.queueConfirm(true);
@@ -1035,6 +1112,10 @@ describe("controlled Bash launcher", () => {
         HOME: "/home/test",
         PATH: "/usr/bin:/repo/bin:/bin",
         LANG: "C.UTF-8",
+        JAVA_HOME: "/opt/java home",
+        JAVA_TOOL_OPTIONS: "-Dunsafe=true",
+        REX_BLOCK: "pane-id",
+        REX_SERVER: "untrusted-server",
         BASH_ENV: "/tmp/startup.sh",
         DYLD_INSERT_LIBRARIES: "/tmp/inject.dylib",
         GIT_CONFIG_GLOBAL: "/tmp/gitconfig",
@@ -1051,6 +1132,8 @@ describe("controlled Bash launcher", () => {
     expect(env).toMatchObject({
       HOME: "/home/test",
       LANG: "C.UTF-8",
+      REX_BLOCK: "pane-id",
+      JAVA_HOME: "/opt/java home",
       SHELL: CONTROLLED_BASH_PATH,
       GIT_OPTIONAL_LOCKS: "0",
       TMPDIR: "/private/scratch",
@@ -1065,6 +1148,8 @@ describe("controlled Bash launcher", () => {
     ).toBe("/usr/bin:/bin:/usr/sbin:/sbin");
     for (const key of [
       "BASH_ENV",
+      "REX_SERVER",
+      "JAVA_TOOL_OPTIONS",
       "DYLD_INSERT_LIBRARIES",
       "GIT_CONFIG_GLOBAL",
       "PI_HARNESS_PERMISSION_SIGNAL_TOKEN",

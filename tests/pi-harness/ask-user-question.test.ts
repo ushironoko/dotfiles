@@ -858,6 +858,7 @@ describe("pi-harness AskUserQuestion configuration", () => {
     setupHarness(enabled, makeConfig("/tmp/pi-ask-enabled"));
     expect(enabled.tools.map((tool) => tool.name)).toEqual([
       "bash_escalated",
+      "sandbox_request_write",
       "AskUserQuestion",
     ]);
 
@@ -865,6 +866,9 @@ describe("pi-harness AskUserQuestion configuration", () => {
     const config = makeConfig("/tmp/pi-ask-disabled");
     config.features["ask-user-question"] = false;
     setupHarness(disabled, config);
-    expect(disabled.tools.map((tool) => tool.name)).toEqual(["bash_escalated"]);
+    expect(disabled.tools.map((tool) => tool.name)).toEqual([
+      "bash_escalated",
+      "sandbox_request_write",
+    ]);
   });
 });

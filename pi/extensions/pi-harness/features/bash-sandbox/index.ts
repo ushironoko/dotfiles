@@ -19,10 +19,13 @@ import {
 import type { CtxLike, PiLike, ToolDefLike } from "../../lib/pi-like";
 import type { PermissionBlockResult } from "../../lib/tool-block";
 import type { HarnessConfirmation } from "../asuku-notify";
+import { SandboxRequestWriteParameters } from "./parameters.generated";
 import {
   buildBashSandboxProfile,
   type BashSandboxProfile,
+  resolveSessionWriteRoots,
   withBashSandboxWritableRoots,
+  withSessionWriteRoots,
 } from "./profile";
 import { discoverSandboxGitProject } from "./project";
 import {
@@ -472,6 +475,85 @@ export const setupBashSandbox = (
           );
         },
       } as unknown as ToolDefLike);
+      if (!config.isChild) {
+        pi.registerTool({
+          name: "sandbox_request_write",
+          label: "Request sandbox write access",
+          description:
+            "Request approval for recurring Bash writes to dedicated output, backup or temporary directories for this session. Does not run a command.",
+          promptSnippet:
+            "Request session-only write access for sandboxed Bash to dedicated directories or named macOS temporary trees",
+          executionMode: "sequential",
+          parameters: SandboxRequestWriteParameters,
+          async execute(
+            _id,
+            { paths }: { paths: string[] },
+            signal,
+            _update,
+            ctx,
+          ) {
+            if (
+              !ctx.hasUI ||
+              state.kind !== "ready" ||
+              !state.profile ||
+              !state.manager ||
+              signal?.aborted
+            ) {
+              throw new Error(
+                "An active interactive sandbox session is required",
+              );
+            }
+            const current = state.profile;
+            const generation = sessionGeneration;
+            const additions = () =>
+              resolveSessionWriteRoots(paths).filter(
+                (root) => !current.writableRoots.includes(root),
+              );
+            const roots = additions();
+            if (roots.length > 0) {
+              const profile = withSessionWriteRoots(current, roots);
+              const approved = await confirm(
+                ctx,
+                "Allow Bash writes for this session?",
+                [
+                  "Every sandboxed command can create, change and delete files under these paths. ** includes future matching trees.",
+                  ...roots.map(approvalText),
+                ].join("\n"),
+                { signal, timeout: 300_000 },
+              );
+              if (approved !== true || signal?.aborted || ctx.signal?.aborted) {
+                throw new Error("Sandbox write access was not approved");
+              }
+              const verified = additions();
+              if (
+                generation !== sessionGeneration ||
+                state.profile !== current ||
+                roots.length !== verified.length ||
+                roots.some((root, i) => root !== verified[i])
+              ) {
+                throw new Error(
+                  "Sandbox session or write paths changed during approval",
+                );
+              }
+              state.manager.updateConfig(profile.runtimeConfig);
+              state = { ...state, profile };
+              ctx.ui.setStatus?.(
+                "bash-sandbox",
+                `sandbox: ${networkMode()}, ${profile.writableRoots.length} write roots`,
+              );
+            }
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "Sandbox write paths available for this session; existing denials still apply.",
+                },
+              ],
+              details: undefined,
+            };
+          },
+        });
+      }
       pi.on("tool_call", async (event, ctx) => {
         if (event.toolName !== "bash") return undefined;
         const { command } = event.input;

@@ -1,11 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import {
   buildBashSandboxProfile,
+  resolveSessionWriteRoots,
   withBashSandboxWritableRoots,
+  withSessionWriteRoots,
 } from "../../pi/extensions/pi-harness/features/bash-sandbox/profile";
 import {
   CONTROLLED_BASH_PATH,
@@ -265,6 +274,80 @@ describe.skipIf(smokeUnavailable !== undefined)(
         await cleanupTestDirectory(root);
       }
     }, 20_000);
+
+    test.skipIf(process.platform !== "darwin")(
+      "allows approved output links, backups and named temp trees, with ps and JAVA_HOME",
+      async () => {
+        const root = await setupTestDirectory("pi-session-writes", [
+          "work",
+          "scratch",
+          "out/archive",
+          "backup",
+        ]);
+        const workspace = join(root, "work");
+        const scratch = join(root, "scratch");
+        const output = join(root, "out");
+        const backup = join(root, "backup");
+        const prefix = `/private/tmp/pi-${crypto.randomUUID()}`;
+        const temp = `${prefix}.run`;
+        const sibling = `${prefix}-other.run`;
+        try {
+          const profile = await buildBashSandboxProfile(workspace, scratch, {
+            network: { allowedDomains: [], deniedDomains: [] },
+            filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+          });
+          await SandboxManager.initialize(
+            profile.runtimeConfig,
+            async () => false,
+            false,
+          );
+          const run = sandboxRunner(workspace, scratch, {
+            PATH: "/usr/bin:/bin",
+            JAVA_HOME: "/test/java home",
+          });
+          const expectDenied = async (path: string) => {
+            const attempt = await run(`mkdir ${path}`);
+            expect(attempt.exitCode).not.toBe(0);
+            expect(await pathExists(path)).toBe(false);
+          };
+          await expectDenied(temp);
+          const granted = withSessionWriteRoots(
+            profile,
+            resolveSessionWriteRoots([output, backup, `${prefix}.*`]),
+          );
+          SandboxManager.updateConfig(granted.runtimeConfig);
+          const result = await run(`set -eo pipefail
+            test "$JAVA_HOME" = '/test/java home'
+            /bin/ps -axo pid=,ppid= | awk 'END {exit !(NR > 1)}'
+            /bin/ps -p $$ -o rss= | awk 'END {exit !($1 > 0)}'
+            cd ${shellQuote(output)}
+            printf result > result
+            ln result archive/link
+            test result -ef archive/link
+            cp archive/link ${shellQuote(backup)}/saved
+            mkdir -p ${temp}/bin
+            printf '#!/bin/sh\\nexit 0\\n' > ${temp}/bin/check
+            chmod +x ${temp}/bin/check
+            ${temp}/bin/check
+            rm -r ${temp}`);
+          expect(result.exitCode, result.output).toBe(0);
+          expect(await readFile(join(backup, "saved"), "utf8")).toBe("result");
+          expect(await pathExists(temp)).toBe(false);
+          await expectDenied(sibling);
+          SandboxManager.updateConfig(profile.runtimeConfig);
+          await expectDenied(temp);
+        } finally {
+          await SandboxManager.reset().catch(() => {});
+          await Promise.all(
+            [temp, sibling].map((path) =>
+              rm(path, { recursive: true, force: true }),
+            ),
+          );
+          await cleanupTestDirectory(root);
+        }
+      },
+      20_000,
+    );
 
     test.skipIf(process.platform !== "darwin")(
       "prevents moving glob-denied directories through initial and dynamic write roots",

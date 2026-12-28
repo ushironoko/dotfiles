@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { SandboxRuntimeConfig } from "@anthropic-ai/sandbox-runtime";
 import type { BashSandboxConfig } from "../../config";
+import { isPathWithin } from "../../lib/trust";
 import { discoverSandboxGitProject } from "./project";
 
 export interface BashSandboxProfile {
@@ -172,6 +173,63 @@ export const withBashSandboxWritableRoots = (
   };
 };
 
+// Only the named macOS temp convention can introduce a glob. A single '*'
+// matches just the directory entry in Seatbelt; '**' includes its descendants.
+export const resolveSessionWriteRoots = (paths: unknown): string[] => {
+  if (!Array.isArray(paths) || paths.length < 1 || paths.length > 8) {
+    throw new Error("Expected 1–8 sandbox write paths");
+  }
+  const home = homedir();
+  return unique(
+    paths.map((path: unknown) => {
+      if (
+        typeof path !== "string" ||
+        path.length > 4096 ||
+        /[\p{C}\p{Zl}\p{Zp}]/u.test(path)
+      ) {
+        throw new Error("Invalid sandbox write path");
+      }
+      if (
+        process.platform === "darwin" &&
+        /^\/private\/tmp\/[A-Za-z0-9][A-Za-z0-9_.-]*\.\*$/.test(path)
+      ) {
+        return `${path}*`;
+      }
+      const expanded = expandHome(path, home);
+      if (!isAbsolute(expanded) || /[*?[\]]/.test(path)) {
+        throw new Error(
+          "Expected an absolute directory or a named macOS temporary prefix",
+        );
+      }
+      const root = realpathSync.native(expanded);
+      const info = lstatSync(root);
+      if (
+        !info.isDirectory() ||
+        info.uid !== process.getuid?.() ||
+        /[*?[\]]/.test(root) ||
+        [home, "/private/tmp", "/private/var/tmp", "/tmp", "/var/tmp"].some(
+          (protectedPath) => isPathWithin(protectedPath, root),
+        )
+      ) {
+        throw new Error("Expected a dedicated sandbox write directory");
+      }
+      return root;
+    }),
+  );
+};
+
+export const withSessionWriteRoots = (
+  profile: BashSandboxProfile,
+  roots: readonly string[],
+): BashSandboxProfile =>
+  withBashSandboxWritableRoots(
+    {
+      ...profile,
+      configuredWriteRoots: unique([...profile.configuredWriteRoots, ...roots]),
+    },
+    [...profile.writableRoots, ...roots],
+  );
+
 export const buildBashSandboxProfile = async (
   cwd: string,
   scratchDirectory: string,
@@ -229,6 +287,15 @@ export const buildBashSandboxProfile = async (
       allowedDomains: [...config.network.allowedDomains],
       deniedDomains: [...config.network.deniedDomains],
       allowLocalBinding: true,
+      // Rex uses its local control socket for both pane access and host lookup.
+      // Linux seccomp cannot grant a single socket; keep its default denial.
+      ...(process.platform === "darwin"
+        ? {
+            allowUnixSockets: [
+              join(home, "Library/Application Support/rex/server.sock"),
+            ],
+          }
+        : {}),
       // Seatbelt: Go's system certificate verifier uses the per-user trust service.
       allowMachLookup: ["com.apple.trustd.agent"],
       parentProxy: { noProxy: "*" },
