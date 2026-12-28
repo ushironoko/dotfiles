@@ -10,8 +10,6 @@
  *   short-circuits the chain (V2 verified block + verbatim reason delivery
  *   with a single handler; multi-handler ordering follows pi docs "load
  *   order chaining").
- * - context: handlers chain middleware-style; a messages replacement returned
- *   by one handler is visible to the next without mutating the caller's input.
  * - tool_result: handlers chain middleware-style; a patch returned by one
  *   handler is visible to the next (pi docs).
  * - Blocked tool calls fire NO tool_result event (V2 measurement: blocked
@@ -21,7 +19,6 @@ import { createEventBus, type EventBus } from "@earendil-works/pi-coding-agent";
 import type {
   AgentStartInjection,
   BeforeAgentStartEvent,
-  ContextUpdate,
   ContextUsageLike,
   CtxLike,
   DialogOptionsLike,
@@ -45,7 +42,6 @@ import type {
   ToolDefLike,
   ToolResultEvent,
   ToolResultPatch,
-  TurnEndEvent,
   UserBashEvent,
   UserBashResult,
 } from "../../pi/extensions/pi-harness/lib/pi-like";
@@ -96,8 +92,6 @@ interface HandlerStore {
   session_start: PiEventHandler<"session_start">[];
   input: PiEventHandler<"input">[];
   before_agent_start: PiEventHandler<"before_agent_start">[];
-  context: PiEventHandler<"context">[];
-  turn_end: PiEventHandler<"turn_end">[];
   tool_call: PiEventHandler<"tool_call">[];
   user_bash: PiEventHandler<"user_bash">[];
   tool_result: PiEventHandler<"tool_result">[];
@@ -123,8 +117,6 @@ export interface FakePi extends PiLike {
     messages: NonNullable<AgentStartInjection["message"]>[];
     systemPrompt?: string;
   }>;
-  emitContext(messages: unknown[]): Promise<unknown[]>;
-  emitTurnEnd(payload: TurnEndEvent): Promise<void>;
   emitToolCall(
     payload: ToolCallEvent,
   ): Promise<ToolCallBlockResult | undefined>;
@@ -198,8 +190,6 @@ export const createFakePi = (
     session_start: [],
     input: [],
     before_agent_start: [],
-    context: [],
-    turn_end: [],
     tool_call: [],
     user_bash: [],
     tool_result: [],
@@ -311,8 +301,6 @@ export const createFakePi = (
     session_start: (handler) => store.session_start.push(handler),
     input: (handler) => store.input.push(handler),
     before_agent_start: (handler) => store.before_agent_start.push(handler),
-    context: (handler) => store.context.push(handler),
-    turn_end: (handler) => store.turn_end.push(handler),
     tool_call: (handler) => store.tool_call.push(handler),
     user_bash: (handler) => store.user_bash.push(handler),
     tool_result: (handler) => store.tool_result.push(handler),
@@ -411,20 +399,6 @@ export const createFakePi = (
     async emitBeforeAgentStartAggregate(payload) {
       const { messages, systemPrompt } = await emitBeforeAgentStart(payload);
       return { messages, systemPrompt };
-    },
-    async emitContext(messages) {
-      let current = structuredClone(messages);
-      for (const handler of store.context) {
-        const result: ContextUpdate | undefined | void = await handler(
-          { type: "context", messages: current },
-          ctx,
-        );
-        if (result?.messages !== undefined) current = result.messages;
-      }
-      return current;
-    },
-    async emitTurnEnd(payload) {
-      for (const handler of store.turn_end) await handler(payload, ctx);
     },
     async emitToolCall(payload) {
       for (const handler of store.tool_call) {

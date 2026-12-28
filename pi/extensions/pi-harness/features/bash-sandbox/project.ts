@@ -138,7 +138,8 @@ export const discoverSandboxGitProject = async (
     if (top !== root || identity.commonDir !== commonDir)
       throw new Error("Git worktree identity mismatch");
     const protectedPaths = [
-      join(root, ".git"),
+      // Keep a .git pointer immutable, not the primary metadata directory.
+      ...(gitDir === join(root, ".git") ? [] : [join(root, ".git")]),
       join(gitDir, "config.worktree"),
       join(gitDir, "config.worktree.lock"),
     ];

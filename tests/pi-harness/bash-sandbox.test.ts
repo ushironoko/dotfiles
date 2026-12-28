@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import type { BashOperations } from "@earendil-works/pi-coding-agent";
+import { wrapCommandWithSandboxMacOS } from "@anthropic-ai/sandbox-runtime/dist/sandbox/macos-sandbox-utils.js";
 import type {
   SandboxAskCallback,
   SandboxRuntimeConfig,
@@ -225,7 +226,41 @@ const initCheckout = (primary: string): void => {
 };
 
 describe("Bash sandbox profile", () => {
-  test("keeps Git identity read-only and grants the active worktree, scratch, and trusted additions", async () => {
+  test("generates Seatbelt rules for local listeners and Go certificate verification", async () => {
+    const { runtimeConfig } = await buildBashSandboxProfile(
+      "/repo",
+      "/scratch",
+      DEFAULT_BASH_SANDBOX_CONFIG,
+      undefined,
+      {
+        home: "/home/test",
+        canonicalize: (path) => path,
+        discoverProject: async () => undefined,
+      },
+    );
+    const { allowLocalBinding, allowMachLookup } = runtimeConfig.network;
+    expect(allowLocalBinding).toBe(true);
+    expect(allowMachLookup).toEqual(["com.apple.trustd.agent"]);
+    const wrapped = wrapCommandWithSandboxMacOS({
+      command: "true",
+      needsNetworkRestriction: true,
+      allowLocalBinding,
+      allowMachLookup,
+      readConfig: undefined,
+      writeConfig: undefined,
+    });
+    expect(wrapped).toContain(
+      '(allow mach-lookup (global-name "com.apple.trustd.agent"))',
+    );
+    expect(wrapped).not.toContain("(allow mach-lookup (global-name-prefix");
+    expect(wrapped).toContain('(allow network-bind (local ip "*:*"))');
+    expect(wrapped).toContain(
+      '(allow network-outbound (remote ip "localhost:*"))',
+    );
+    expect(wrapped).not.toContain('(allow network-outbound (remote ip "*:*"))');
+  });
+
+  test("grants the worktree, Git storage, scratch, narrow tool caches and trusted additions", async () => {
     const sandboxConfig = structuredClone(DEFAULT_BASH_SANDBOX_CONFIG);
     sandboxConfig.filesystem.allowWrite.push("~/trusted-output");
     const result = await buildBashSandboxProfile(
@@ -245,21 +280,30 @@ describe("Bash sandbox profile", () => {
     );
 
     expect(result.gitCommonDir).toBe("/repo/common.git");
-    expect(result.writableRoots).toEqual([
-      "/repo/active",
-      "/private/scratch",
+    expect(result.configuredWriteRoots).toEqual([
+      "/home/test/Library/Caches/vize",
+      "/home/test/.cache/vize",
+      "/home/test/.bun/install/cache",
+      "/home/test/.cache/firebase/emulators",
+      "/home/test/.npm/_cacache",
+      "/home/test/.npm/_logs",
       "/home/test/trusted-output",
     ]);
-    expect(result.configuredWriteRoots).toEqual(["/home/test/trusted-output"]);
+    expect(result.writableRoots).toEqual([
+      "/repo/active",
+      "/repo/common.git",
+      "/private/scratch",
+      ...result.configuredWriteRoots,
+    ]);
     expect(result.writableRoots).not.toContain("/repo/other-worktree");
     expect(result.runtimeConfig.filesystem.allowWrite).toEqual([
       ...result.writableRoots,
     ]);
     expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
       expect.arrayContaining([
-        { path: "/repo/common.git", literal: true },
         { path: "/repo/common.git/config", literal: true },
         { path: "/repo/common.git/hooks", literal: true },
+        { path: "/repo/common.git/codex-harness-worktrees", literal: true },
       ]),
     );
   });
@@ -286,9 +330,9 @@ describe("Bash sandbox profile", () => {
       },
     );
 
-    expect(result.configuredWriteRoots).toEqual([
+    expect(result.configuredWriteRoots).toContain(
       "/private/tmp/missing-parent/worktrees",
-    ]);
+    );
     expect(result.runtimeConfig.filesystem.allowWrite).toContain(
       "/private/tmp/missing-parent/worktrees",
     );
@@ -459,13 +503,20 @@ describe("Bash sandbox profile", () => {
       expect(result.gitCommonDir).toBe(commonDir);
       expect(result.runtimeConfig.filesystem.allowWrite).toEqual([
         linked,
+        commonDir,
         scratch,
+        ...result.configuredWriteRoots,
       ]);
+      expect(result.runtimeConfig.filesystem.denyWrite).not.toContainEqual({
+        path: commonDir,
+        literal: true,
+      });
       expect(result.runtimeConfig.filesystem.denyWrite).toEqual(
         expect.arrayContaining(
           [
-            commonDir,
             join(linked, ".git"),
+            join(commonDir, "worktrees", "linked", "gitdir"),
+            join(commonDir, "worktrees", "linked", "commondir"),
             join(sibling, ".git"),
             join(commonDir, "config"),
             join(commonDir, "hooks"),
@@ -534,16 +585,24 @@ describe("Bash effect sandbox lifecycle", () => {
     const escalated = runtime.pi.tools.find(
       (tool) => tool.name === "bash_escalated",
     );
-    expect(escalated?.promptGuidelines?.join("\n")).toContain(
-      "Use bash_escalated only for effects that require approval",
-    );
+    for (const text of [
+      escalated?.description,
+      escalated?.promptGuidelines?.join("\n"),
+    ]) {
+      expect(text).toContain(
+        "only after normal bash fails due to sandbox restrictions",
+      );
+      expect(text).toContain(
+        "Never preemptively escalate bundled verification",
+      );
+    }
 
     await runtime.pi.emitSessionShutdown();
     expect(runtime.fakeManager.resets).toBe(1);
     expect(runtime.removed).toEqual(["/private/scratch"]);
   });
 
-  test("keeps primary and newly registered worktree metadata read-only through grant and revocation", async () => {
+  test("keeps Git storage writable and protects worktree pointers through grant and revocation", async () => {
     const root = await setupTestDirectory("pi-sandbox-register", [
       "primary",
       "scratch",
@@ -564,8 +623,13 @@ describe("Bash effect sandbox lifecycle", () => {
         { home: directory },
       );
       const initial = sandboxProfile.runtimeConfig.filesystem;
-      expect(initial.allowWrite).toEqual([primary, scratch]);
-      expect(initial.denyWrite).toContainEqual({
+      expect(initial.allowWrite).toEqual([
+        primary,
+        commonDir,
+        scratch,
+        ...sandboxProfile.configuredWriteRoots,
+      ]);
+      expect(initial.denyWrite).not.toContainEqual({
         path: commonDir,
         literal: true,
       });
@@ -583,13 +647,16 @@ describe("Bash effect sandbox lifecycle", () => {
       expect(runtime.fakeManager.updates).toHaveLength(1);
       const granted = runtime.fakeManager.updates[0]?.filesystem;
       expect(granted?.allowWrite).toEqual([
-        primary,
-        scratch,
+        ...initial.allowWrite,
         { path: linked, literal: true },
       ]);
+      expect(granted?.denyWrite).not.toContainEqual({
+        path: commonDir,
+        literal: true,
+      });
       expect(granted?.denyWrite).toEqual(
         expect.arrayContaining([
-          { path: commonDir, literal: true },
+          { path: join(commonDir, "config"), literal: true },
           { path: join(linked, ".git"), literal: true },
           { path: join(admin, "config.worktree"), literal: true },
         ]),

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -55,6 +56,7 @@ const setupGoal = (
   children?: Pick<BackgroundInvocationManager, "hasPendingResults">,
 ) => {
   let goal: Goal | undefined;
+  let saved: Goal | undefined;
   let runId = "";
   let lastTick = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,7 +85,11 @@ const setupGoal = (
   };
 
   const save = (ctx: ExtensionContext) => {
-    pi.appendEntry(STATE, goal ? { ...goal } : null);
+    if (!isDeepStrictEqual(goal, saved)) {
+      const snapshot = goal && { ...goal };
+      pi.appendEntry(STATE, snapshot ?? null);
+      saved = snapshot;
+    }
     render(ctx);
   };
 
@@ -133,6 +139,7 @@ const setupGoal = (
   const restore = (ctx: ExtensionContext) => {
     resetRun();
     const { current } = readGoals(ctx.sessionManager.getBranch());
+    saved = current;
     goal = current && { ...current };
     // Never start work merely by reopening, reloading, forking or navigating.
     if (goal?.status === "active") {
@@ -150,6 +157,7 @@ const setupGoal = (
     }
     resetRun();
     goal = undefined;
+    saved = undefined;
   });
 
   pi.registerCommand("goal", {
@@ -417,7 +425,10 @@ const setupGoal = (
       )
         madeProgress = true;
     }
-    save(ctx);
+    // A tool turn normally only advances the live meters. Checkpoint those
+    // with the next transition, idle wait or shutdown, not every model call.
+    if (goal.note !== saved?.note) save(ctx);
+    else render(ctx);
   });
 
   pi.on("agent_before_settle", (event, ctx) => {
@@ -431,7 +442,7 @@ const setupGoal = (
       ctx.hasPendingMessages() ||
       children?.hasPendingResults()
     )
-      return;
+      return save(ctx);
     stalls = madeProgress ? 0 : stalls + 1;
     madeProgress = false;
     if (stalls >= 3)

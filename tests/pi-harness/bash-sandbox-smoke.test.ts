@@ -21,15 +21,13 @@ const commandAvailable = (command: string): boolean =>
     stdio: "ignore",
   }).status === 0;
 
+const loopbackProbe =
+  'const { createServer } = require("node:net"); const server = createServer(); server.once("error", () => process.exit(1)); server.listen(0, "127.0.0.1", () => server.close(() => process.exit(0)));';
 const loopbackBindingAvailable = (): boolean =>
-  spawnSync(
-    process.execPath,
-    [
-      "-e",
-      'const { createServer } = require("node:net"); const server = createServer(); server.once("error", () => process.exit(1)); server.listen(0, "127.0.0.1", () => server.close(() => process.exit(0)));',
-    ],
-    { stdio: "ignore", timeout: 5_000 },
-  ).status === 0;
+  spawnSync(process.execPath, ["-e", loopbackProbe], {
+    stdio: "ignore",
+    timeout: 5_000,
+  }).status === 0;
 
 const requiredCommands = (): readonly string[] => {
   if (process.platform === "linux") return ["bwrap", "socat", "rg"];
@@ -247,10 +245,18 @@ describe.skipIf(smokeUnavailable !== undefined)(
         });
         const hostResponse = await fetch(server.url);
         expect(await hostResponse.text()).toBe("host reachable");
-        const networkAttempt = await run(
-          `printf ping > /dev/tcp/127.0.0.1/${String(server.port)}`,
+        const bun = shellQuote(process.execPath);
+        expect(
+          await run(`${bun} -e ${shellQuote(loopbackProbe)}`),
+        ).toMatchObject({ exitCode: 0 });
+        const connect = `require("node:net").connect(${server.port}, "127.0.0.1")
+          .once("connect", () => process.exit(0))
+          .once("error", () => process.exit(1))`;
+        const networkAttempt = await run(`${bun} -e ${shellQuote(connect)}`);
+        // Linux loopback lives inside a separate network namespace.
+        expect(networkAttempt.exitCode).toBe(
+          process.platform === "darwin" ? 0 : 1,
         );
-        expect(networkAttempt.exitCode).not.toBe(0);
 
         expect(await pathExists(startupCanary)).toBe(false);
       } finally {
@@ -319,7 +325,7 @@ describe.skipIf(smokeUnavailable !== undefined)(
     );
 
     test.skipIf(!commandAvailable("git"))(
-      "allows edits and Git reads but protects primary and linked worktree metadata",
+      "allows staging and ref updates but protects Git configuration and linked pointers",
       async () => {
         const root = await setupTestDirectory("pi-bash-sandbox-git", [
           "primary",
@@ -364,8 +370,9 @@ describe.skipIf(smokeUnavailable !== undefined)(
           const common = git(primary, "rev-parse", "--absolute-git-dir");
           const admin = git(linked, "rev-parse", "--absolute-git-dir");
           const existing = [
-            join(common, "HEAD"),
-            join(admin, "HEAD"),
+            join(common, "config"),
+            join(admin, "gitdir"),
+            join(admin, "commondir"),
             join(admin, "config.worktree"),
             join(linked, ".git"),
           ];
@@ -374,7 +381,6 @@ describe.skipIf(smokeUnavailable !== undefined)(
           const before = await snapshot();
           const primaryConfig = join(common, "config.worktree");
           for (const cwd of [primary, linked]) {
-            await symlink(join(common, "objects"), join(cwd, "objects-alias"));
             const profile = await buildBashSandboxProfile(cwd, scratch, {
               network: { allowedDomains: [], deniedDomains: [] },
               filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
@@ -390,6 +396,17 @@ describe.skipIf(smokeUnavailable !== undefined)(
             });
             expect(await readFile(join(cwd, "canary"), "utf8")).toBe("allowed");
 
+            expect(await run("git add -- canary")).toMatchObject({
+              exitCode: 0,
+            });
+            expect(
+              await run("git update-ref refs/heads/staged HEAD"),
+            ).toMatchObject({ exitCode: 0 });
+            expect(git(cwd, "show", ":canary")).toBe("allowed");
+            expect(git(cwd, "rev-parse", "refs/heads/staged")).toBe(
+              git(cwd, "rev-parse", "HEAD"),
+            );
+
             // Exercise both metadata trees even when the other checkout is writable.
             const other = cwd === primary ? linked : primary;
             const expanded = withBashSandboxWritableRoots(profile, [
@@ -404,12 +421,7 @@ describe.skipIf(smokeUnavailable !== undefined)(
             const writes = [...existing, primaryConfig].map(
               (path) => `printf blocked > ${shellQuote(path)}`,
             );
-            for (const command of [
-              "git add -- canary",
-              "git update-ref refs/heads/blocked HEAD",
-              "printf blocked > objects-alias/blocked",
-              ...writes,
-            ]) {
+            for (const command of writes) {
               const attempt = await run(command);
               expect(attempt.exitCode, command).toBeGreaterThan(0);
             }
@@ -417,17 +429,11 @@ describe.skipIf(smokeUnavailable !== undefined)(
               "git status --porcelain -- canary && git log -1 --format=%s",
             );
             expect(read.exitCode).toBe(0);
-            expect(read.output).toContain("?? canary");
+            expect(read.output).toContain("A  canary");
             expect(read.output).toContain("fixture");
             await SandboxManager.reset();
             expect(await snapshot()).toEqual(before);
             expect(await pathExists(primaryConfig)).toBe(false);
-            expect(await pathExists(join(common, "objects", "blocked"))).toBe(
-              false,
-            );
-            expect(
-              await pathExists(join(common, "refs", "heads", "blocked")),
-            ).toBe(false);
           }
         } finally {
           await SandboxManager.reset().catch(() => {});

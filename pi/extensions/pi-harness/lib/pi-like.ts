@@ -46,23 +46,6 @@ export type InputEventResult =
   | { action: "transform"; text: string; images?: unknown[] }
   | { action: "handled" };
 
-export interface ContextEvent {
-  type: "context";
-  messages: unknown[];
-}
-
-/** Returned by context handlers to replace messages for later handlers. */
-export interface ContextUpdate {
-  messages?: unknown[];
-}
-
-export interface TurnEndEvent {
-  type: "turn_end";
-  turnIndex: number;
-  message: unknown;
-  toolResults: unknown[];
-}
-
 export interface SessionBeforeTreeEvent {
   type: "session_before_tree";
   preparation: {
@@ -119,8 +102,6 @@ export interface PiEventMap {
   session_start: SessionStartEvent;
   input: InputEvent;
   before_agent_start: BeforeAgentStartEvent;
-  context: ContextEvent;
-  turn_end: TurnEndEvent;
   tool_call: ToolCallEvent;
   user_bash: UserBashEvent;
   tool_result: ToolResultEvent;
@@ -162,8 +143,6 @@ export interface PiEventResultMap {
   session_start: void;
   input: InputEventResult | undefined | void;
   before_agent_start: AgentStartInjection | undefined | void;
-  context: ContextUpdate | undefined | void;
-  turn_end: void;
   tool_call: ToolCallBlockResult | undefined | void;
   user_bash: UserBashResult | undefined | void;
   tool_result: ToolResultPatch | undefined | void;

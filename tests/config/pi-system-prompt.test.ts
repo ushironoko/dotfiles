@@ -29,7 +29,11 @@ describe("Pi native deployment", () => {
       );
       const [global] = loadProjectContextFiles({ cwd: home, agentDir });
       expect(global?.content).toContain("Japanese");
-      expect(global?.content).toContain("explicit user approval");
+      expect(global?.content).toContain(
+        "commit, push, create a PR or remove a worktree without explicit user approval",
+      );
+      expect(global?.content).toContain("Use `$TMPDIR` for temporary files");
+      expect(global?.content).toContain("skip `hearth_graph`");
       expect(global?.content).toContain("zsh -c");
     } finally {
       await rm(home, { recursive: true, force: true });

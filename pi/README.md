@@ -24,7 +24,7 @@ children of `~/.pi/agent` are linked. Local agents, auth and sessions stay in pl
 
 ```bash
 bun install --frozen-lockfile                           # reproducible local baseline
-bun install -g @earendil-works/pi-coding-agent@1.10.0   # install the same version as the local baseline
+bun install -g @earendil-works/pi-coding-agent@1.12.0   # install the same version as the local baseline
 bun run src/index.ts install                            # deploys the symlinks
 pi                                                      # /login → provider of choice
 bun run check:pi-compat                                 # compile + offline real-pi RPC smoke
@@ -49,12 +49,12 @@ Use `/exit` as an alternative to `/quit`. If Pi is busy, `/exit` waits for it
 to become idle before shutting down.
 
 The exact versions in `package.json`/`bun.lock` are the **local development
-baseline**, not a global-version allowlist. A newer global pi remains compatible
+baseline**, not a global-version allowlist. A different global pi is compatible
 when its public declarations compile the self-contained extensions and its real
 CLI passes the isolated RPC probe. `check:pi-version` remains as a
 backward-compatible alias for `check:pi-compat`.
 
-The 1.10.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
+The 1.12.0 baseline pins `pi-coding-agent`, `pi-ai`, and `pi-tui` directly.
 `pi-schema` is an exact transitive dependency of the local baseline, declared by
 `pi-coding-agent`, `pi-ai`, `pi-agent-core`, and `pi-mcp`. The coding agent still
 depends on TypeBox. Global discovery
@@ -222,8 +222,8 @@ use bounded Git plumbing stdin; the note ref itself is always managed through
 | `memory_update(put\|remove)` | parent only    | Write or tombstone one validated path in the harness-derived writer ref. |
 
 The tools never accept arbitrary refs, object ids, shell fragments, or session
-ids. The memory tools access Git metadata directly. Ordinary sandboxed Bash
-can read the repository's notes but cannot write its Git metadata.
+ids. Use the memory tools for managed notes. Their validation applies to tool
+calls, not to direct Git writes from sandboxed Bash.
 
 Only save verified knowledge that will help later and is hard to recover.
 The parent checks for duplicates before saving. Children can report candidates
@@ -260,15 +260,24 @@ proxy credentials, and auth sockets are removed before the outer shell starts.
 Initialization, dependency, profile-discovery, provider-attachment, and wrapper
 failures block ordinary Bash; there is no unsandboxed fallback.
 
-The default writable scope is the active verified worktree and session scratch.
-The Git common directory and verified worktrees' `.git` entries are read-only
-in ordinary Bash, including after a worktree is added. Use the dedicated
-worktree and memory tools for their respective operations. Other authorized
-Git writes require `bash_escalated`.
+Ordinary Bash can write the active verified worktree, session scratch, and the
+repository's Git common directory (including indexes, objects and refs). This
+allows staging in primary and linked worktrees. Git configuration, hooks,
+worktree pointers and safe-removal markers remain protected. The explicit approval requirement
+for commits and pushes is an agent instruction, not a filesystem restriction.
+Tools that bypass `XDG_CACHE_HOME` can write `~/Library/Caches/vize`,
+`~/.cache/vize`, `~/.bun/install/cache`, `~/.cache/firebase/emulators`,
+`~/.npm/_cacache` and `~/.npm/_logs`. On Linux, bubblewrap only binds
+cache directories that already exist.
+
 Linked worktrees must have an administrative backlink to their own `.git`
 file before receiving write access. Credential stores are
 denied for reads; harness settings/hooks and agent configuration are denied for
-writes. Network is allowlist-only. The checked-in global profile permits
+writes. Local binding is enabled by default. On macOS this permits listeners
+on any interface and direct connections to localhost (including local proxies);
+Linux uses its own loopback namespace. Seatbelt also permits Mach lookup of
+`com.apple.trustd.agent` for system TLS certificate verification. Remote network
+access uses an allowlist. The checked-in global profile permits
 `api.github.com` and `github.com`; this applies to every ordinary sandboxed
 command, not only `gh`. Any other host can be approved or denied once for the
 current interactive session and is denied without UI. `/sandbox` shows the
@@ -307,7 +316,8 @@ command text: it can make destructive changes inside its writable roots or
 send data to allowed hosts. Pi does not keep a separate command approval log
 or aggregate approval records. Normal Pi session history is unchanged.
 
-Use `bash_escalated` only when the required effect is outside the OS sandbox.
+Use `bash_escalated` only after ordinary `bash` fails due to a sandbox restriction.
+Never escalate a verification bundle preemptively.
 Every call presents the exact command and
 working directory with control characters escaped before the shell can launch.
 Interactive sessions use the asuku confirmation bridge
@@ -425,7 +435,10 @@ session-scoped warmup. Graph operations are serialized independently of normal
 file reads so partial indexing cannot race a complete sweep. All semantic
 operations then sweep the complete gitignore-aware project universe, so the
 progressively warmed index becomes a complete project view on demand. `status`
-reports the current build without forcing a walk; an observed-files-only view is
+reports the current build without forcing a walk. If Hearth's sweep reports more
+than 100,000 files, the harness disables `hearth_graph` for the session and
+recommends scoped `grep`, `find` and `read`. This avoids an extra startup walk
+and leaves project memory and other Hearth tools available. An observed-files-only view is
 explicitly labeled `observed-partial` and `approximate` rather than presenting
 its last batch size as project coverage. Output is incrementally formatted and
 bounded, including its truncation notice, to 200 lines and 32 KiB. Every response
@@ -588,6 +601,8 @@ idle, with a concrete outcome and how to check it:
   Cache reads and separately running child processes are not counted. Usage is
   checked after responses, not a hard billing ceiling. Both limits are optional
   and cumulative across pauses; raise the total explicitly after exhaustion.
+  Ordinary tool turns update live counters without appending a goal snapshot.
+  Goal changes, idle waits and shutdown checkpoint the current counters.
 
 ## BTW side questions
 
@@ -723,7 +738,7 @@ successful-response quota headers available to this bridge.
 Host-dependent checks:
 
 - [x] `bun run check:pi-baseline` passes (local lock/install integrity)
-- [x] `bun run check:pi-compat` passes on Pi 1.10.0 (global declarations + isolated RPC)
+- [x] `bun run check:pi-compat` passes with the 1.12.0 baseline (global declarations + isolated RPC)
 - [x] pi startup shows no pi-harness load errors
 - [ ] TUI-only: Claude-equivalent custom footer renders in an interactive pi
       session (`session_start`); resident child browser Down/focus behavior and
