@@ -29,8 +29,16 @@ const reminder = (runId: string) => ({
   display: false,
 });
 
+const continueGoal = (entries: TurnEndEvent["entries"], runId: string) => ({
+  entries: [
+    ...entries,
+    { type: "custom_message" as const, ...reminder(runId) },
+  ],
+  continue: true,
+});
+
 const instruction = (goal: Goal) =>
-  `Work toward this user objective, respecting all existing permission and safety boundaries:\n${goal.objective}\n\nCheck every requirement against current evidence. When done, call update_goal alone with status complete and your final report in the user's language, including verification results. If progress requires external action or user input, use blocked and explain what is needed. Do not repeat ineffective work. Return control to Pi while waiting for background agents.`;
+  `Work toward this user objective, respecting all existing permission and safety boundaries:\n${goal.objective}\n\nCheck every requirement against current evidence. When done, call update_goal alone with status complete and your final report in the user's language, including verification results. For a temporary stop (such as a question the user can answer), call update_goal alone with status pause and explain when to resume. Use blocked for a hard blocker requiring manual restart. Do not repeat ineffective work. Return control to Pi while waiting for background agents.`;
 
 // Tool calls can keep Pi's inner loop running without ever reaching the
 // settlement hook. Compare work, not per-request call IDs or timestamps.
@@ -64,10 +72,12 @@ const setupGoal = (
   let stalls = 0;
   let lastWork: string | undefined;
   let repeats = 0;
+  // The right to resume is local to this live branch, never inferred from a saved note.
+  let agentPaused = false;
   let decision:
     | {
         callId: string;
-        status: "complete" | "blocked" | "paused";
+        status: "complete" | "blocked" | "paused" | "agent_paused" | "resume";
         note: string;
       }
     | undefined;
@@ -96,6 +106,7 @@ const setupGoal = (
   const resetRun = () => {
     clearTimeout(timer);
     timer = undefined;
+    agentPaused = false;
     decision = undefined;
     madeProgress = false;
     stalls = 0;
@@ -105,18 +116,21 @@ const setupGoal = (
 
   const stop = (
     ctx: ExtensionContext,
-    status: Exclude<Goal["status"], "active">,
+    status: Exclude<Goal["status"], "active"> | "agent_paused",
     note: string,
   ) => {
     if (goal?.status !== "active") return;
     tick();
     resetRun();
-    goal.status = status;
+    agentPaused = status === "agent_paused";
+    goal.status = status === "agent_paused" ? "paused" : status;
     goal.note = note;
     save(ctx);
     if (ctx.hasUI)
       ctx.ui.notify(
-        stripTerminalControls(`Goal ${status}: ${note}`),
+        stripTerminalControls(
+          `Goal ${agentPaused ? "paused by agent" : status}: ${note}`,
+        ),
         status === "complete" ? "info" : "warning",
       );
   };
@@ -160,6 +174,22 @@ const setupGoal = (
     saved = undefined;
   });
 
+  const activate = (ctx: ExtensionContext, next: Goal) => {
+    resetRun();
+    goal = next;
+    runId = randomUUID();
+    lastTick = Date.now();
+    save(ctx);
+    if (next.timeLimitMs) {
+      timer = setTimeout(() => {
+        if (goal === next) checkLimit(ctx);
+      }, next.timeLimitMs - next.elapsedMs);
+      timer.unref();
+    }
+    if (ctx.hasUI)
+      ctx.ui.notify(stripTerminalControls(`Goal: ${next.objective}`), "info");
+  };
+
   pi.registerCommand("goal", {
     description: USAGE,
     getArgumentCompletions: (prefix) =>
@@ -190,7 +220,12 @@ const setupGoal = (
           save(ctx);
           ctx.ui.notify("Goal cleared.", "info");
         } else if (active) stop(ctx, "paused", "Paused by user.");
-        else return warn("No active goal.");
+        else if (agentPaused && goal) {
+          resetRun();
+          goal.note = "Paused by user.";
+          save(ctx);
+          ctx.ui.notify("Only /goal resume can restart this goal.", "info");
+        } else return warn("No active goal.");
         if (active && !ctx.isIdle()) ctx.abort();
         return;
       }
@@ -234,19 +269,7 @@ const setupGoal = (
         return warn(
           "Budget exhausted. Raise the total with /goal resume --tokens N or --time 30m.",
         );
-      resetRun();
-      goal = next;
-      runId = randomUUID();
-      lastTick = Date.now();
-      save(ctx);
-      if (next.timeLimitMs) {
-        timer = setTimeout(() => {
-          if (goal === next) checkLimit(ctx);
-        }, next.timeLimitMs - next.elapsedMs);
-        timer.unref();
-      }
-      if (ctx.hasUI)
-        ctx.ui.notify(stripTerminalControls(`Goal: ${next.objective}`), "info");
+      activate(ctx, next);
       pi.sendMessage(reminder(runId), { triggerTurn: true });
       if (!ctx.hasUI) {
         await ctx.waitForIdle();
@@ -311,22 +334,32 @@ const setupGoal = (
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Only for an active /goal. Call alone with a final report and evidence for complete, or an external blocker for blocked. Ends this attempt.",
+      "Active /goal. Call alone to complete with evidence, pause temporarily with a reason and resume condition, or report a hard blocker with blocked. Ends this attempt.",
     parameters: UpdateGoalParameters,
-    prepareLoadout: () =>
-      goal?.status === "active"
-        ? undefined
-        : { hiddenDeclarations: ["update_goal"] },
+    prepareLoadout: () => {
+      if (goal?.status === "active") return;
+      if (agentPaused)
+        return {
+          descriptions: {
+            update_goal:
+              "You paused a /goal. Only resume is available. Call alone with status resume and evidence when the pause condition is resolved or the user asks to continue. Do not resume for unrelated input.",
+          },
+        };
+      return { hiddenDeclarations: ["update_goal"] };
+    },
     async execute(callId, params, signal, _update, ctx) {
       const current = goal;
-      if (current?.status !== "active") throw new Error("No active goal.");
       const { status, evidence } = params;
-      if (
-        (status !== "complete" && status !== "blocked") ||
-        typeof evidence !== "string" ||
-        !evidence.trim()
+      if (typeof evidence !== "string" || !evidence.trim())
+        throw new Error("Evidence is required.");
+      if (status === "resume") {
+        if (!agentPaused || current?.status !== "paused" || exhausted(current))
+          throw new Error("No agent-paused goal to resume.");
+      } else if (
+        current?.status !== "active" ||
+        (status !== "complete" && status !== "blocked" && status !== "pause")
       )
-        throw new Error("A status and evidence are required.");
+        throw new Error("Only complete, blocked or pause on an active goal.");
       const message = ctx.sessionManager
         .getBranch()
         .reverse()
@@ -337,7 +370,7 @@ const setupGoal = (
         message.message.content.filter((b) => b.type === "toolCall").length !==
           1
       )
-        throw new Error("Call update_goal alone after all work has finished.");
+        throw new Error("Call update_goal alone.");
       const result = (text: string, usage?: Usage) => ({
         content: [{ type: "text" as const, text }],
         details: undefined,
@@ -381,14 +414,17 @@ const setupGoal = (
           return result(current.note, usage);
         }
       }
-      decision = { callId, status, note: evidence.trim() };
+      decision = {
+        callId,
+        status: status === "pause" ? "agent_paused" : status,
+        note: evidence.trim(),
+      };
       return result(`${status}: ${decision.note}`, usage);
     },
   });
 
   pi.on("turn_end", (event, ctx) => {
-    if (goal?.status !== "active") return;
-    if (checkLimit(ctx)) return;
+    if (!goal || checkLimit(ctx)) return;
     const outcome = decision;
     decision = undefined;
     if (
@@ -400,9 +436,15 @@ const setupGoal = (
         (r) => r.toolCallId === outcome.callId && !r.isError,
       )
     ) {
-      stop(ctx, outcome.status, outcome.note);
-      return;
+      if (outcome.status === "resume") {
+        if (!agentPaused || children?.hasPendingResults()) return;
+        // Start a fresh verification window without resetting the user's limits.
+        activate(ctx, { ...goal, status: "active", note: "" });
+        return continueGoal(event.entries, runId);
+      }
+      return stop(ctx, outcome.status, outcome.note);
     }
+    if (goal.status !== "active") return;
     const work = workFingerprint(event);
     if (work) {
       repeats = lastWork === work ? repeats + 1 : 1;
@@ -455,13 +497,7 @@ const setupGoal = (
       return stop(ctx, "paused", "Automatic continuation limit reached.");
     goal.continuations++;
     save(ctx);
-    return {
-      entries: [
-        ...event.entries,
-        { type: "custom_message", ...reminder(runId) },
-      ],
-      continue: true,
-    };
+    return continueGoal(event.entries, runId);
   });
   pi.on("agent_settled", (event, ctx) => {
     if (event.aborted) stop(ctx, "paused", "Interrupted.");

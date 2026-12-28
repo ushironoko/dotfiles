@@ -626,11 +626,18 @@ idle, with a concrete outcome and how to check it:
   tool-free call to the current model, using recent tool inputs and results
   from this run. It cannot independently inspect files or run tests. Rejection
   feeds back missing evidence; malformed output or failure pauses the goal.
-- Manual input or Esc pauses the goal. Restart, reload, fork and tree navigation
-  restore an active goal paused. Only explicit `resume` restarts it. Background
-  results take precedence over automatic continuations. Pausing does not kill
-  already dispatched child jobs or revoke existing permissions.
-- Each start/resume allows 20 automatic continuations. Three consecutive
+- For a temporary stop, the worker can call `update_goal` with `status: "pause"`
+  and explain what it needs. This ends the run. On a later turn in the same
+  live branch, the worker can call `status: "resume"` once the condition is met
+  (for example, after you answer its question). No polling or automatic wakeup.
+  This keeps the remaining budgets and continuation count, and starts a fresh
+  verification window. `/goal pause` revokes this option even if already paused.
+- Manual input or Esc pauses an active goal. Restart, reload, fork and tree
+  navigation restore an active goal paused and discard agent resume access.
+  These stops, `blocked`, verification failures and limit stops require manual
+  `/goal resume`. Background results take precedence over automatic continuations.
+  Pausing does not kill already dispatched child jobs or revoke existing permissions.
+- Each start or manual resume allows 20 automatic continuations. Three consecutive
   attempts without a successful work tool stop as blocked. The inner tool loop
   also stops after three failed batches or three identical calls and results.
   These are not caps on model calls. `--time` accepts positive integer seconds,

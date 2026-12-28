@@ -6,6 +6,7 @@ import {
   fauxAssistantMessage as answer,
   fauxProvider,
   fauxToolCall,
+  getCurrentTools,
   InMemoryCredentialStore,
 } from "@earendil-works/pi-ai";
 import {
@@ -149,6 +150,107 @@ test("runs the actual Pi continuation boundary and terminates on a standalone re
   expect(readGoals(r.sessionManager.getBranch()).history).toHaveLength(1);
 });
 
+test("agent pause waits for a later turn; resume continues the same goal with fresh verification", async () => {
+  const r = await runtime();
+  let pausedDescription: string | undefined;
+  let pausedContext = "";
+  let resumedContext = "";
+  let review = "";
+  r.faux.setResponses([
+    work(),
+    answer("not yet"),
+    report("pause", "Which target?"),
+    (ctx) => {
+      pausedDescription = getCurrentTools(ctx.messages).find(
+        (tool) => tool.name === "update_goal",
+      )?.description;
+      pausedContext = JSON.stringify(ctx.messages);
+      return answer("unrelated answer");
+    },
+    report("resume", "target supplied"),
+    (ctx) => {
+      resumedContext = JSON.stringify(ctx.messages);
+      return work();
+    },
+    report(),
+    (ctx) => {
+      review = JSON.stringify(ctx.messages);
+      return answer('{"met":true,"reason":"checked target"}');
+    },
+  ]);
+  await r.prompt("/goal --verify --tokens 100000 --time 30m check widgets");
+  const paused = r.goal();
+  expect(paused).toMatchObject({
+    status: "paused",
+    continuations: 1,
+    note: "Which target?",
+  });
+  expect(r.faux.state.callCount).toBe(3);
+  await r.prompt("unrelated question");
+  expect(pausedDescription).toContain("Only resume");
+  expect(pausedContext).not.toContain("check widgets");
+  expect(r.goal()).toEqual(paused);
+  await r.prompt("use target B");
+  expect(resumedContext).toContain("check widgets");
+  expect(resumedContext).toContain("use target B");
+  expect(review).toContain("checked 2");
+  expect(review).not.toContain("checked 1");
+  expect(r.goal()).toMatchObject({
+    id: paused?.id,
+    status: "complete",
+    verify: true,
+    tokenLimit: 100000,
+    timeLimitMs: 1800000,
+    continuations: 1,
+  });
+  expect(r.goal()?.tokens).toBeGreaterThan(paused?.tokens ?? 0);
+  expect(r.faux.state.callCount).toBe(8);
+});
+
+test("a manual pause revokes agent resume even for a previously self-paused goal", async () => {
+  const r = await runtime();
+  let visible = true;
+  r.faux.setResponses([
+    report("pause", "waiting for input"),
+    (ctx) => {
+      visible = getCurrentTools(ctx.messages).some(
+        (tool) => tool.name === "update_goal",
+      );
+      return report("resume", "stale resume");
+    },
+    answer("still paused"),
+    report(),
+  ]);
+  await r.prompt("/goal wait");
+  await r.prompt("/goal pause");
+  await r.prompt("new question");
+  expect(visible).toBe(false);
+  expect(r.goal()).toMatchObject({ status: "paused", note: "Paused by user." });
+  await r.prompt("/goal resume");
+  expect(r.goal()?.status).toBe("complete");
+});
+
+test("manual pause wins over an in-flight agent resume", async () => {
+  const r = await runtime({
+    extension(pi) {
+      pi.on("tool_result", async (event) => {
+        if (event.toolName === "update_goal" && event.input.status === "resume")
+          await r.session.prompt("/goal pause");
+      });
+    },
+  });
+  r.faux.setResponses([
+    report("pause", "need a target"),
+    report("resume", "target supplied"),
+    work(),
+    report(),
+  ]);
+  await r.prompt("/goal check");
+  await r.prompt("use target B");
+  expect(r.goal()).toMatchObject({ status: "paused", note: "Paused by user." });
+  expect(r.work()).toBe(0);
+});
+
 test("ordinary tool turns update live usage without appending duplicate goal snapshots", async () => {
   const r = await runtime();
   const snapshots = () =>
@@ -234,16 +336,20 @@ test("malformed verification fails closed; blocked does not invoke a verifier", 
   r.faux.setResponses([
     report(),
     answer("yes"),
+    report("resume", "retry"),
+    answer("still paused"),
     report("blocked", "needs user input"),
   ]);
   await r.prompt("/goal --verify do it");
+  await r.prompt("new request");
   expect(r.goal()?.status).toBe("paused");
+  expect(r.goal()?.note).toContain("Verification failed");
   await r.prompt("/goal resume");
   expect(r.goal()).toMatchObject({
     status: "blocked",
     note: "needs user input",
   });
-  expect(r.faux.state.callCount).toBe(3);
+  expect(r.faux.state.callCount).toBe(5);
 });
 
 test("stops after three idle attempts; invalid replacement does not erase the goal", async () => {
