@@ -7,7 +7,7 @@ import {
   type PermissionBlockerOptions,
 } from "./lib/tool-block";
 import setupHookBridge from "./features/hook-bridge/index";
-import setupProgressReminder from "./features/progress-reminder/index";
+import setupHearthGraphGuard from "./features/hearth-graph-guard/index";
 import setupSubagent from "./features/subagent/index";
 import setupWorkflow from "./features/workflow/index";
 import setupBitTask from "./features/bit-task/index";
@@ -78,12 +78,6 @@ const setupHarness = (
         })
       : undefined;
 
-  // Parent turns receive hidden user-facing guidance. Child processes omit it
-  // because their progress is reported through the parent orchestrator.
-  if (!config.isChild) {
-    setupProgressReminder(pi);
-  }
-
   if (config.features["hook-bridge"]) {
     setupHookBridge(pi, config, { blockToolCall });
   }
@@ -128,6 +122,7 @@ const setupHarness = (
 const piHarness: ExtensionFactory = (pi): void => {
   const config = loadConfig();
   const background = setupHarness(pi, config);
+  setupHearthGraphGuard(pi);
   // Goal continuation uses Pi's native actionable boundary, not the notification-only adapter.
   if (!config.isChild) setupGoal(pi, background);
 };

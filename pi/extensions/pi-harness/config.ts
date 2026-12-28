@@ -83,7 +83,15 @@ export const DEFAULT_BASH_SANDBOX_CONFIG: Readonly<BashSandboxConfig> = {
       "~/.npmrc",
       "~/.pypirc",
     ],
-    allowWrite: [],
+    // Tools that don't consistently honor the session's XDG_CACHE_HOME.
+    allowWrite: [
+      "~/Library/Caches/vize",
+      "~/.cache/vize",
+      "~/.bun/install/cache",
+      "~/.cache/firebase/emulators",
+      "~/.npm/_cacache",
+      "~/.npm/_logs",
+    ],
     denyWrite: [
       "~/.pi/agent/settings.json",
       "~/.pi/agent/pi-harness.local.json",

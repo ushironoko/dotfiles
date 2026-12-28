@@ -17,7 +17,10 @@ import {
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import setupGoal from "../../pi/extensions/pi-harness/features/goal/index";
-import { readGoals } from "../../pi/extensions/pi-harness/features/goal/state";
+import {
+  readGoals,
+  STATE,
+} from "../../pi/extensions/pi-harness/features/goal/state";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -144,6 +147,38 @@ test("runs the actual Pi continuation boundary and terminates on a standalone re
   await r.prompt("/goal clear");
   expect(r.goal()).toBeUndefined();
   expect(readGoals(r.sessionManager.getBranch()).history).toHaveLength(1);
+});
+
+test("ordinary tool turns update live usage without appending duplicate goal snapshots", async () => {
+  const r = await runtime();
+  const snapshots = () =>
+    r.sessionManager
+      .getBranch()
+      .flatMap((entry) =>
+        entry.type === "custom" && entry.customType === STATE
+          ? [entry.data]
+          : [],
+      );
+  r.faux.setResponses([
+    work(),
+    work(),
+    work(),
+    answer("continue"),
+    work(),
+    report(),
+  ]);
+  await r.prompt("/goal run checks");
+  expect(r.work()).toBe(4);
+  expect(snapshots()).toEqual([
+    expect.objectContaining({ status: "active", continuations: 0, tokens: 0 }),
+    expect.objectContaining({ status: "active", continuations: 1 }),
+    expect.objectContaining({ status: "complete", continuations: 1 }),
+  ]);
+  expect(r.goal()?.tokens).toBeGreaterThan(0);
+  await r.prompt("/goal clear");
+  await r.prompt("/goal clear");
+  expect(snapshots()).toHaveLength(4);
+  expect(snapshots().at(-1)).toBeNull();
 });
 
 test("isolates verification, charges nested usage, and retries with feedback only on rejection", async () => {
@@ -277,6 +312,7 @@ test("waits for background delivery and restores an active branch paused", async
   ]);
   await r.prompt("/goal wait for work");
   expect(r.goal()).toMatchObject({ status: "active", continuations: 0 });
+  expect(r.goal()?.tokens).toBeGreaterThan(0);
   const header = r.sessionManager.getHeader();
   if (!header) throw new Error("Missing session header");
   const restored = await runtime({

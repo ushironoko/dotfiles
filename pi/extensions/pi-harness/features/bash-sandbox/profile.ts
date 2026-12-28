@@ -196,6 +196,8 @@ export const buildBashSandboxProfile = async (
   );
   const writableRoots = unique([
     project?.activeWorktree ?? canonicalCwd,
+    // Linked checkouts keep their index and shared objects outside the checkout.
+    ...(gitCommonDir === undefined ? [] : [gitCommonDir]),
     scratchDirectory,
     ...configuredWriteRoots,
   ]);
@@ -207,15 +209,14 @@ export const buildBashSandboxProfile = async (
     project === undefined
       ? []
       : [
-          // The checkout itself may grant writes over the common directory,
-          // which also contains every verified linked worktree's admin files.
-          project.commonDir,
           ...project.protectedGitPaths,
           join(project.commonDir, "config"),
           join(project.commonDir, "config.lock"),
           join(project.commonDir, "config.worktree"),
           join(project.commonDir, "config.worktree.lock"),
           join(project.commonDir, "hooks"),
+          // Only the worktree hooks should publish safe-removal markers.
+          join(project.commonDir, "codex-harness-worktrees"),
         ];
   const denyWrite = [
     ...unique(
@@ -227,7 +228,9 @@ export const buildBashSandboxProfile = async (
     network: {
       allowedDomains: [...config.network.allowedDomains],
       deniedDomains: [...config.network.deniedDomains],
-      allowLocalBinding: false,
+      allowLocalBinding: true,
+      // Seatbelt: Go's system certificate verifier uses the per-user trust service.
+      allowMachLookup: ["com.apple.trustd.agent"],
       parentProxy: { noProxy: "*" },
     },
     filesystem: {

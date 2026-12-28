@@ -146,6 +146,9 @@ const cloneDefaultConfig = (): BashSandboxConfig => ({
 const failureReason = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const escalationRule =
+  "Use bash_escalated only after normal bash fails due to sandbox restrictions. Never preemptively escalate bundled verification commands (e.g. set -eo pipefail or bun run ...).";
+
 const approvalText = (value: string): string =>
   JSON.stringify(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (char) =>
     char.replace(
@@ -426,13 +429,10 @@ export const setupBashSandbox = (
         ...escalatedBash,
         name: "bash_escalated",
         label: "Bash (outside effect sandbox)",
-        description:
-          "Execute a shell command outside the OS effect sandbox. Use when the requested effect is already known to require execution outside that sandbox, or after ordinary bash is blocked. Every call requires approval.",
+        description: `Execute a shell command outside the OS effect sandbox. ${escalationRule} Every call requires approval.`,
         promptSnippet:
           "Execute a permission-gated command outside the OS effect sandbox",
-        promptGuidelines: [
-          "Use bash_escalated only for effects that require approval outside Pi's sandbox or after ordinary bash is blocked.",
-        ],
+        promptGuidelines: [escalationRule],
         async execute(
           toolCallId: string,
           { command, timeout }: BashToolInput,
