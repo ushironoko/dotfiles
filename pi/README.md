@@ -148,6 +148,7 @@ credentials and network traffic. Feature toggles live in the machine-local
 {
   "features": {
     "statusline": false,
+    "auto-compaction": true,
     "provider-log": false,
     "ask-user-question": true
   },
@@ -757,7 +758,29 @@ for handoffs. `project-memory` handles verified lasting knowledge. `rex` links
 to the shared terminal guide. `/skill:rex-find-agent <host> <agent>` locates an
 existing remote agent and reports its pane and state without sending input.
 Pi excludes the shared personal skills directory.
-Use Pi's built-in compaction for long sessions.
+
+## Automatic compaction
+
+Pi still decides when to compact and which recent messages to retain. For
+threshold and overflow compaction in parent sessions, the harness asks the
+selected model for one replacement checkpoint, including any split turn and
+previous summary. It targets 2,000 tokens, requests at most 8,192 output tokens
+and low reasoning on reasoning models, and waits at most three minutes. The
+file inventory stays in entry metadata instead of growing the next prompt.
+
+Escape, timeout, a failed or truncated response, tool calls, or an empty or
+oversized summary (over 32 KiB or the output budget) stops the parent run
+without committing a partial checkpoint or retrying with an unbounded summary.
+Use `/compact [focus]` for an explicit native retry. Manual compaction and child
+sessions keep Pi's built-in behavior. Set `features.auto-compaction` to `false`
+in `~/.pi/agent/pi-harness.local.json` to use native automatic summaries too;
+Pi's `compaction.enabled` still controls whether automatic compaction runs.
+
+The session JSONL records `pi-harness/auto-compaction/v1` custom entries for
+starts and failures. Match their `data.id` to the successful `compaction`
+entry's `details.id`. Check `elapsedMs`, the start's `tokensBefore` and
+`previousBytes`, the failure category or the successful entry's `usage`.
+Diagnostics add no prompt, response text or raw provider error to the log.
 
 ## provider-log scope (V10, measured 2026-07-11)
 

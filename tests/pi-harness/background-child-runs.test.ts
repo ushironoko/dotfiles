@@ -1,4 +1,23 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  fauxAssistantMessage as answer,
+  fauxProvider,
+  fauxToolCall,
+  InMemoryCredentialStore,
+} from "@earendil-works/pi-ai";
+import {
+  createAgentSession,
+  DefaultResourceLoader,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import setupChildRuns from "../../pi/extensions/pi-harness/features/child-runs/index";
+import setupGoal from "../../pi/extensions/pi-harness/features/goal/index";
+import { readGoals } from "../../pi/extensions/pi-harness/features/goal/state";
 import {
   BackgroundInvocationManager,
   CHILD_RUN_COMPLETION_ENTRY,
@@ -56,7 +75,7 @@ const runtime = (
         throw new Error("synthetic send failure");
       }
       messages.push({ message, options: sendOptions });
-      if (options.reentrantSend) {
+      if (options.reentrantSend && sendOptions?.triggerTurn) {
         const details = message.details as { invocationId?: unknown };
         if (typeof details.invocationId !== "string") {
           throw new Error("notification had no invocation id");
@@ -74,12 +93,16 @@ const runtime = (
   return { registry, manager, entries, messages };
 };
 
-const begin = (registry: ChildRunRegistry, toolCallId = "tool-1") => {
+const begin = (
+  registry: ChildRunRegistry,
+  toolCallId = "tool-1",
+  source: "subagent" | "workflow" = "subagent",
+) => {
   const started = registry.beginInvocation({
     toolCallId,
-    source: "subagent",
+    source,
     mode: "single",
-    label: "subagent single",
+    label: `${source} single`,
     runs: [{ agent: "worker", task: "inspect", taskIndex: 0 }],
   });
   const [runId] = started.runIds;
@@ -96,6 +119,205 @@ const finishSucceeded = (registry: ChildRunRegistry, runId: string): void => {
   });
   registry.finishRun(runId, { status: "succeeded", reason: "completed" });
 };
+
+describe("background delivery in a Pi session", () => {
+  const cleanups: (() => Promise<void>)[] = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
+
+  // Only the child work is synthetic. Pi owns the parallel tool batch,
+  // message_end acknowledgements, context projection and run lifecycle.
+  const sessionRuntime = async (interrupt = false) => {
+    const cwd = await mkdtemp(join(tmpdir(), "pi-child-delivery-"));
+    cleanups.push(() => rm(cwd, { recursive: true, force: true }));
+    const settingsManager = SettingsManager.inMemory({
+      compaction: { enabled: false },
+      retry: { enabled: false },
+    });
+    const modelRuntime = await ModelRuntime.create({
+      credentials: new InMemoryCredentialStore(),
+      modelsPath: null,
+      allowModelNetwork: false,
+      refreshOnCreate: false,
+    });
+    const faux = fauxProvider();
+    modelRuntime.registerNativeProvider(faux.provider);
+    const late = deferred<void>();
+    const settlements: boolean[] = [];
+    let manager!: BackgroundInvocationManager;
+    const resourceLoader = new DefaultResourceLoader({
+      cwd,
+      agentDir: cwd,
+      settingsManager,
+      noExtensions: true,
+      noSkills: true,
+      noContextFiles: true,
+      noThemes: true,
+      noPromptTemplates: true,
+      extensionFactories: [
+        (pi) => {
+          pi.on("turn_end", (event, ctx) => {
+            if (interrupt && event.toolResults.length) ctx.abort();
+          });
+          const { background, registry } = setupChildRuns(pi);
+          if (!background) throw new Error("missing background manager");
+          manager = background;
+          setupGoal(pi, manager);
+          pi.on("agent_settled", (event) => {
+            settlements.push(event.aborted);
+          });
+          for (const name of ["subagent", "workflow"] as const) {
+            pi.registerTool({
+              name,
+              label: name,
+              description: name,
+              parameters: { type: "object", properties: {} },
+              async execute(toolCallId) {
+                manager.assertCanAccept();
+                const { invocationId, runId } = begin(
+                  registry,
+                  toolCallId,
+                  name,
+                );
+                manager.schedule({
+                  invocationId,
+                  source: name,
+                  toolCallId,
+                  async run() {
+                    if (toolCallId === "late") await late.promise;
+                    finishSucceeded(registry, runId);
+                    return { text: `result-${toolCallId}` };
+                  },
+                });
+                if (toolCallId !== "late") await manager.drain(invocationId);
+                return {
+                  content: [{ type: "text", text: `accepted ${invocationId}` }],
+                  details: undefined,
+                  terminate: interrupt,
+                };
+              },
+            });
+          }
+        },
+      ],
+    });
+    await resourceLoader.reload();
+    const sessionManager = SessionManager.inMemory(cwd);
+    const { session } = await createAgentSession({
+      cwd,
+      agentDir: cwd,
+      modelRuntime,
+      resourceLoader,
+      sessionManager,
+      settingsManager,
+      model: faux.getModel(),
+      noTools: "builtin",
+    });
+    const errors: string[] = [];
+    cleanups.push(async () => {
+      late.resolve();
+      await manager.shutdown();
+      session.dispose();
+    });
+    await session.bindExtensions({ onError: (e) => errors.push(e.error) });
+    const prompt = async (text: string) => {
+      await session.prompt(text);
+      await session.waitForIdle();
+      expect(errors).toEqual([]);
+    };
+    return { faux, late, manager, prompt, sessionManager, settlements };
+  };
+
+  test("eight results reach the next request after all tool results, freeing a workflow slot in the same goal run", async () => {
+    const r = await sessionRuntime();
+    const jobs = Array.from({ length: 8 }, (_, i) => `job${i}`);
+    const requests: string[] = [];
+    r.faux.setResponses([
+      answer(jobs.map((id) => fauxToolCall("subagent", {}, { id }))),
+      (ctx) => {
+        requests.push(JSON.stringify(ctx.messages));
+        return answer(fauxToolCall("workflow", {}, { id: "ninth" }));
+      },
+      (ctx) => {
+        requests.push(JSON.stringify(ctx.messages));
+        return answer(
+          fauxToolCall("update_goal", {
+            status: "complete",
+            evidence: "reviewed results",
+          }),
+        );
+      },
+    ]);
+    await r.prompt("/goal inspect all nine jobs");
+    expect(r.settlements).toEqual([false]);
+    expect(r.faux.state.callCount).toBe(3);
+    expect([...(requests[0].match(/result-job\d/g) ?? [])]).toEqual(
+      jobs.map((id) => `result-${id}`),
+    );
+    expect(requests[1]).toContain("result-ninth");
+    const branch = r.sessionManager.getBranch();
+    const order = branch.flatMap((entry) => {
+      if (entry.type === "message" && entry.message.role === "toolResult")
+        return [entry.message.toolName];
+      if (
+        entry.type === "custom_message" &&
+        entry.customType === CHILD_RUN_COMPLETION_ENTRY
+      )
+        return ["completion"];
+      return [];
+    });
+    expect(order).toEqual([
+      ...Array(8).fill("subagent"),
+      ...Array(8).fill("completion"),
+      "workflow",
+      "completion",
+      "update_goal",
+    ]);
+    expect(readGoals(branch).current?.status).toBe("complete");
+  });
+
+  test("one abort keeps queued and late results on the branch for the next prompt without restarting Pi", async () => {
+    const r = await sessionRuntime(true);
+    let nextRequest = "";
+    r.faux.setResponses([
+      answer(
+        ["first", "second", "late"].map((id) =>
+          fauxToolCall("subagent", {}, { id }),
+        ),
+      ),
+      (ctx) => {
+        nextRequest = JSON.stringify(ctx.messages);
+        return answer("new task");
+      },
+    ]);
+    await r.prompt("run jobs");
+    expect(r.settlements).toEqual([true]);
+    expect(r.manager.hasPendingResults()).toBe(true);
+    r.late.resolve();
+    await r.manager.drain();
+    expect(r.manager.hasPendingResults()).toBe(false);
+    expect(r.manager.shouldCancelBranchNavigation()).toBe(false);
+    expect(r.faux.state.callCount).toBe(1);
+    const entries = r.sessionManager
+      .getBranch()
+      .filter(
+        (e) =>
+          (e.type === "custom" || e.type === "custom_message") &&
+          e.customType === CHILD_RUN_COMPLETION_ENTRY,
+      );
+    expect(entries.filter((e) => e.type === "custom")).toHaveLength(3);
+    expect(entries.filter((e) => e.type === "custom_message")).toHaveLength(3);
+    await r.prompt("new request");
+    expect(nextRequest).not.toContain("continue the parent task");
+    expect(nextRequest.match(/result-\w+/g)).toEqual([
+      "result-first",
+      "result-second",
+      "result-late",
+    ]);
+    expect(r.settlements).toEqual([true, false]);
+  });
+});
 
 describe("background child-run manager", () => {
   test("waits for accepting message_end before persistence and parent delivery", async () => {
@@ -138,6 +360,48 @@ describe("background child-run manager", () => {
       started.invocationId,
     );
     expect(JSON.stringify(messages[0]?.message)).toContain("all done");
+  });
+
+  test("tool boundaries wait for both acceptance and external Hearth invalidation", async () => {
+    const invalidated = deferred<void>();
+    const { registry, manager, messages, entries } = runtime({
+      onWorkSettled: () => invalidated.promise,
+    });
+    manager.markAgentStarted();
+    for (const toolCallId of ["external", "shared"]) {
+      const started = begin(registry, toolCallId);
+      manager.schedule({
+        invocationId: started.invocationId,
+        toolCallId,
+        source: "subagent",
+        sharedHearth: toolCallId === "shared",
+        async run() {
+          finishSucceeded(registry, started.runId);
+          return { text: toolCallId };
+        },
+      });
+      if (toolCallId === "external") manager.acknowledgeToolResult(toolCallId);
+      else await manager.drain(started.invocationId);
+    }
+    manager.deliverAtToolBoundary();
+    expect(messages).toEqual([]);
+    expect(entries).toEqual([]);
+    manager.acknowledgeToolResult("shared");
+    manager.deliverAtToolBoundary();
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      message: { details: { sharedHearth: true } },
+      options: { triggerTurn: false },
+    });
+    expect(manager.hasPendingResults()).toBe(true);
+    invalidated.resolve();
+    await manager.drain();
+    manager.deliverAtToolBoundary();
+    manager.markAgentSettled();
+    expect(messages).toHaveLength(2);
+    expect(JSON.stringify(messages[1])).toContain("external");
+    expect(entries).toHaveLength(2);
+    expect(manager.hasPendingResults()).toBe(false);
   });
 
   test("also handles acceptance before a slower child settles exactly once", async () => {
@@ -464,6 +728,48 @@ describe("background child-run manager", () => {
     manager.markAgentSettled();
     expect(messages).toHaveLength(2);
     expect(JSON.stringify(messages[1])).toContain("tool-2 done");
+  });
+
+  test("aborting a notification turn releases it but never restarts from the backlog or a late acceptance", async () => {
+    const { registry, manager, messages, entries } = runtime({
+      reentrantSend: true,
+    });
+    const schedule = (toolCallId: string) => {
+      const { invocationId, runId } = begin(registry, toolCallId);
+      manager.schedule({
+        invocationId,
+        toolCallId,
+        source: "subagent",
+        async run() {
+          finishSucceeded(registry, runId);
+          return { text: toolCallId };
+        },
+      });
+    };
+    manager.markAgentStarted();
+    for (const id of ["first", "queued", "late"]) schedule(id);
+    await manager.drain();
+    manager.acknowledgeToolResult("first");
+    manager.acknowledgeToolResult("queued");
+    manager.markAgentSettled();
+    expect(manager.shouldCancelBranchNavigation()).toBe(true);
+    manager.markAgentSettled(true, true);
+    expect(manager.shouldCancelBranchNavigation()).toBe(false);
+    expect(entries).toHaveLength(2);
+
+    manager.markAgentStarted();
+    manager.markAgentSettled();
+    manager.acknowledgeToolResult("late");
+    schedule("new");
+    manager.acknowledgeToolResult("new");
+    await manager.drain();
+    expect(messages.map((m) => m.options)).toEqual([
+      { triggerTurn: true, deliverAs: "followUp" },
+      { triggerTurn: false },
+      { triggerTurn: false },
+      { triggerTurn: true, deliverAs: "followUp" },
+    ]);
+    expect(entries).toHaveLength(4);
   });
 
   test("a stale non-idle settlement cannot hand completion into a newer run", async () => {

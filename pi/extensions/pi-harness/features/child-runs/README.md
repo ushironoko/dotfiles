@@ -72,20 +72,28 @@ memory command/shortcut, and after a successful `memory_update`. Refresh is
 single-flight and session-generation guarded; failures retain a stale
 last-known-good list.
 
-When an invocation completes, pi-harness persists its bounded transcript,
-adds one explicitly untrusted aggregate result to the parent context, and
-requests an automatic follow-up parent turn. Completion delivery is serialized:
-only one result is handed to pi at a time, while later results remain in the
-manager-local queue until the preceding notification turn settles.
+After tool acceptance and child finalization (including external Hearth cache
+invalidation), pi-harness persists a bounded transcript and delivers one
+explicitly untrusted aggregate result per invocation. At a completed tool
+`turn_end`, all ready results enter the parent context after the full batch of
+tool results, freeing their slots before the next model request. Pi uses the
+natural next turn if there is one. Outside those boundaries, an idle parent
+receives one automatic follow-up at a time.
+
+Interrupting the parent does not kill children. On `agent_settled` with
+`aborted: true`, queued results and later completions of outstanding invocations
+are appended to the current branch without starting a turn. They are available
+on the next prompt, not held in a queue that could follow `/tree`. New work
+retains normal automatic delivery.
 
 Whenever that background delivery runtime is available, pi-harness also
 appends parent system-prompt guidance before every agent run. It permits a
 one-off `subagent_status` inspection when current progress is useful, while
 still forbidding `sleep`, shell polling, repeated status checks, or other
 blocking waits: the parent may continue independent work, but otherwise must
-return control to pi until the automatic completion message starts the next
-turn. The guidance is omitted for the legacy synchronous fallback, where the
-tool call itself waits and returns the final result.
+return control to pi for automatic completion delivery. The guidance is omitted
+for the legacy synchronous fallback, where the tool call itself waits and
+returns the final result.
 
 A sandbox failure, denied escalation, or blocking hook in a child emits a
 diagnostic signal bound to a random per-spawn token and makes that child run fail even if the model responds
@@ -156,7 +164,8 @@ Limits:
 - 64 runs per invocation; a workflow may place all 64 in one fan-out stage or
   split them across sequential stages, and excess runnable tasks wait for a
   shared child slot;
-- eight retained background invocations, including manager-local completions and the single active notification turn;
+- eight retained background invocations, including manager-local completions
+  and the single active notification turn;
 - 16 KiB per finalized assistant item;
 - 256 items and 64 KiB per run;
 - 512 KiB per persisted invocation, divided fairly across runs;

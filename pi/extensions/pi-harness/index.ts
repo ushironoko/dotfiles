@@ -20,6 +20,7 @@ import setupAskUserQuestion from "./features/ask-user-question/index";
 import setupBtw from "./features/btw/index";
 import setupFastMode from "./features/fast-mode/index";
 import setupGoal from "./features/goal/index";
+import setupCompaction from "./features/compaction/index";
 import setupChildRuns from "./features/child-runs/index";
 import setupTrustPromptFeature from "./features/trust-prompt/index";
 
@@ -123,7 +124,8 @@ const piHarness: ExtensionFactory = (pi): void => {
   const config = loadConfig();
   const background = setupHarness(pi, config);
   setupHearthGraphGuard(pi);
-  // Goal continuation uses Pi's native actionable boundary, not the notification-only adapter.
+  // Both features need Pi's native actionable hooks, not the notification-only adapter.
+  if (config.features["auto-compaction"]) setupCompaction(pi);
   if (!config.isChild) setupGoal(pi, background);
 };
 

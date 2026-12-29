@@ -1,3 +1,8 @@
+import type {
+  AgentSettledEvent,
+  TurnEndEvent,
+  TurnEndEventResult,
+} from "@earendil-works/pi-coding-agent";
 import { addPromptSection } from "../../lib/prompt-section";
 import type { CtxLike, PiLike } from "../../lib/pi-like";
 import type { AgentMemoryRegistry } from "../agent-memory/registry";
@@ -433,10 +438,24 @@ const setupChildRuns = (
     );
   });
   runtime.on("agent_start", () => background?.markAgentStarted());
-  runtime.on("agent_settled", (_event, ctx) => {
+  if (background !== undefined) {
+    runtime.on("turn_end", (rawEvent, ctx): TurnEndEventResult | void => {
+      const event = rawEvent as TurnEndEvent;
+      if (
+        event.outcome !== "completed" ||
+        !event.toolResults.length ||
+        ctx.signal?.aborted
+      )
+        return;
+      // Natural tool continuation satisfies this request. A terminating tool
+      // (e.g. update_goal waiting for children) still needs to see the results.
+      if (background.deliverAtToolBoundary()) return { continue: true };
+    });
+  }
+  runtime.on("agent_settled", (rawEvent, ctx) => {
     activeContext = ctx;
     const idle = typeof ctx.isIdle !== "function" || ctx.isIdle();
-    background?.markAgentSettled(idle);
+    background?.markAgentSettled(idle, (rawEvent as AgentSettledEvent).aborted);
     void refreshBitIssues(ctx);
   });
   runtime.on("session_start", (_event, ctx) => {

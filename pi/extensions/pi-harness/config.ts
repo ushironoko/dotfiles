@@ -14,6 +14,7 @@ export const TOGGLEABLE_FEATURES = [
   "agent-memory",
   "statusline",
   "provider-log",
+  "auto-compaction",
   "asuku-notify",
   "ask-user-question",
 ] as const;
@@ -21,11 +22,12 @@ export const TOGGLEABLE_FEATURES = [
 export type ToggleableFeature = (typeof TOGGLEABLE_FEATURES)[number];
 
 /** New toggles remain optional only for legacy/narrow test adapters. */
+type OptionalFeature = "agent-memory" | "auto-compaction";
 export type HarnessFeatures = Record<
-  Exclude<ToggleableFeature, "agent-memory">,
+  Exclude<ToggleableFeature, OptionalFeature>,
   boolean
 > &
-  Partial<Record<"agent-memory", boolean>>;
+  Partial<Record<OptionalFeature, boolean>>;
 
 const CHILD_ALLOWED_FEATURES: ReadonlySet<ToggleableFeature> = new Set([
   "asuku-notify",
@@ -41,6 +43,7 @@ const DEFAULT_TOGGLES: Record<ToggleableFeature, boolean> = {
   "agent-memory": true,
   statusline: true,
   "provider-log": false,
+  "auto-compaction": true,
   "asuku-notify": true,
   "ask-user-question": true,
 };

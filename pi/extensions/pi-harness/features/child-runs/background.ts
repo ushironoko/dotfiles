@@ -69,6 +69,7 @@ interface BackgroundRecord extends BackgroundSchedule {
   invalidationCompleted: boolean;
   archived: boolean;
   suppressNotification: boolean;
+  parentInterrupted?: boolean;
   abortReason?: ChildRunTerminalReason;
   abortRunIds?: string[];
   workPromise: Promise<void>;
@@ -79,6 +80,7 @@ interface QueuedDelivery {
   source: ChildRunSource;
   completion: BackgroundWorkResult;
   sharedHearth?: boolean;
+  parentInterrupted?: boolean;
 }
 
 type NotificationAttemptPhase = "submitted" | "started" | "delivered";
@@ -179,6 +181,7 @@ export const formatBackgroundCompletion = (
   invocationId: string,
   source: ChildRunSource,
   completion: BackgroundWorkResult,
+  parentInterrupted = false,
 ): string => {
   const header = [
     `Background ${source} invocation ${completion.failed ? "failed" : "completed"}.`,
@@ -188,7 +191,9 @@ export const formatBackgroundCompletion = (
   ].join("\n");
   const footer = [
     "END_UNTRUSTED_CHILD_RESULT_JSON",
-    "Review the result and continue the parent task as appropriate.",
+    parentInterrupted
+      ? "The parent run was interrupted. Do not resume it unless the user asks."
+      : "Review the result and continue the parent task as appropriate.",
   ].join("\n");
 
   let result = capNotificationResult(completion.text);
@@ -201,6 +206,23 @@ export const formatBackgroundCompletion = (
   }
   return framed;
 };
+
+const completionMessage = (delivery: QueuedDelivery) => ({
+  customType: CHILD_RUN_COMPLETION_ENTRY,
+  content: formatBackgroundCompletion(
+    delivery.invocationId,
+    delivery.source,
+    delivery.completion,
+    delivery.parentInterrupted,
+  ),
+  display: true,
+  details: {
+    invocationId: delivery.invocationId,
+    source: delivery.source,
+    failed: delivery.completion.failed === true,
+    ...(delivery.sharedHearth ? { sharedHearth: true } : {}),
+  },
+});
 
 export class BackgroundInvocationManager {
   private readonly registry: ChildRunRegistry;
@@ -370,20 +392,16 @@ export class BackgroundInvocationManager {
     this.notificationAttempt.phase = "delivered";
   }
 
-  markAgentSettled(isIdle = true): void {
-    if (!isIdle) {
-      // This settlement still owns a started/delivered notification attempt,
-      // even if an earlier extension immediately started the next parent run.
-      if (
-        this.notificationAttempt !== undefined &&
-        this.notificationAttempt.phase !== "submitted"
-      ) {
-        this.notificationAttempt = undefined;
-      }
-      this.agentBusy = true;
-      return;
+  markAgentSettled(isIdle = true, aborted = false): void {
+    if (aborted) {
+      // Tag the work, not the session. A slow child of an interrupted run must
+      // not restart Pi even if another prompt comes and goes before it exits.
+      for (const record of this.records.values())
+        record.parentInterrupted = true;
+      for (const delivery of this.deliveryQueue)
+        delivery.parentInterrupted = true;
     }
-    this.agentBusy = false;
+    this.agentBusy = !isIdle;
     // A send attempt is set before the host call. Only a notification turn that
     // actually started (or delivered its custom message) owns this settlement;
     // unrelated/spurious settled events cannot release a submitted attempt.
@@ -394,6 +412,12 @@ export class BackgroundInvocationManager {
       this.notificationAttempt = undefined;
     }
     this.deliverReady();
+  }
+
+  /** A completed tool batch can consume results without a separate parent run. */
+  deliverAtToolBoundary(): boolean {
+    if (!this.agentBusy || this.closing) return false;
+    return this.appendToContext("tool");
   }
 
   shouldCancelBranchNavigation(): boolean {
@@ -424,7 +448,7 @@ export class BackgroundInvocationManager {
     return this.records.size > 0;
   }
 
-  /** A queued result needs the parent to settle before it can start its turn. */
+  /** Keep goal completion gated until all results have been handed to Pi. */
   hasPendingResults(): boolean {
     return (
       this.hasActiveInvocations() ||
@@ -616,6 +640,7 @@ export class BackgroundInvocationManager {
         source: record.source,
         completion: record.settled,
         sharedHearth: record.sharedHearth,
+        parentInterrupted: record.parentInterrupted,
       });
       if (!this.agentBusy) this.deliverReady();
     }
@@ -631,6 +656,28 @@ export class BackgroundInvocationManager {
     }
   }
 
+  // Explicit false is essential: omitting triggerTurn while streaming would
+  // steer the agent. Pi commits these messages after the entire tool batch,
+  // or immediately on the current branch when idle (no nextTurn queue).
+  private appendToContext(boundary: "tool" | "idle"): boolean {
+    let continueTurn = false;
+    while (this.deliveryQueue.length > 0) {
+      const [delivery] = this.deliveryQueue;
+      if (boundary === "idle" && !delivery.parentInterrupted) break;
+      this.deliveryQueue.shift();
+      try {
+        this.host.sendMessage(completionMessage(delivery), {
+          triggerTurn: false,
+        });
+        if (!delivery.parentInterrupted) continueTurn = true;
+      } catch {
+        this.deliveryQueue.unshift(delivery);
+        break;
+      }
+    }
+    return continueTurn;
+  }
+
   private deliverReady(): void {
     if (
       this.closing ||
@@ -640,6 +687,8 @@ export class BackgroundInvocationManager {
     ) {
       return;
     }
+    this.appendToContext("idle");
+    if (this.deliveryQueue[0]?.parentInterrupted) return;
     const delivery = this.deliveryQueue.shift();
     if (delivery === undefined) return;
 
@@ -651,24 +700,10 @@ export class BackgroundInvocationManager {
     };
     this.agentBusy = true;
     try {
-      this.host.sendMessage(
-        {
-          customType: CHILD_RUN_COMPLETION_ENTRY,
-          content: formatBackgroundCompletion(
-            delivery.invocationId,
-            delivery.source,
-            delivery.completion,
-          ),
-          display: true,
-          details: {
-            invocationId: delivery.invocationId,
-            source: delivery.source,
-            failed: delivery.completion.failed === true,
-            ...(delivery.sharedHearth ? { sharedHearth: true } : {}),
-          },
-        },
-        { triggerTurn: true, deliverAs: "followUp" },
-      );
+      this.host.sendMessage(completionMessage(delivery), {
+        triggerTurn: true,
+        deliverAs: "followUp",
+      });
     } catch {
       if (this.notificationAttempt?.invocationId === delivery.invocationId) {
         this.notificationAttempt = undefined;
