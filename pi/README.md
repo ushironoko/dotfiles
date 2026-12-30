@@ -31,7 +31,9 @@ bun run check:pi-compat                                 # compile + offline real
 bun run update:pi                                       # preflight, update, verify, auto-rollback
 ```
 
-New Pi sessions default to `openai-codex/gpt-6.3-astra` with `high` thinking.
+New Pi sessions default to `openai-codex/gpt-6.3-astra` with `max` thinking.
+`modelThinkingLevels` sets `max` for each supported `openai-codex` model by
+exact ID. Unlisted models use the global `high` default.
 Check model availability with `pi --list-models gpt-6.3-astra`.
 
 Select `transparent-dark` from `/settings` after installation. The theme keeps

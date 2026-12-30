@@ -3,6 +3,19 @@
   "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
+  "modelThinkingLevels": {
+    "openai-codex/gpt-5.6-luna": "max",
+    "openai-codex/gpt-5.6-sol": "max",
+    "openai-codex/gpt-5.6-terra": "max",
+    "openai-codex/gpt-6-astra": "max",
+    "openai-codex/gpt-6-luna": "max",
+    "openai-codex/gpt-6-sol": "max",
+    "openai-codex/gpt-6.1-sol": "max",
+    "openai-codex/gpt-6.1-terra": "max",
+    "openai-codex/gpt-6.2-astra": "max",
+    "openai-codex/gpt-6.2-sol": "max",
+    "openai-codex/gpt-6.3-astra": "max"
+  },
   "transport": "sse",
   "defaultTools": [
     "+grep",
