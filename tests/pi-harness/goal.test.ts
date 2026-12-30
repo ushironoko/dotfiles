@@ -414,6 +414,7 @@ test("waits for background delivery and restores an active branch paused", async
       pending = true;
       return answer("waiting");
     },
+    answer("still waiting"),
     report(),
   ]);
   await r.prompt("/goal wait for work");
@@ -439,6 +440,9 @@ test("waits for background delivery and restores an active branch paused", async
   expect(context).not.toContain("wait for work");
   await restored.prompt("/goal resume");
   expect(restored.goal()?.status).toBe("complete");
+
+  await r.prompt("any progress?");
+  expect(r.goal()).toMatchObject({ status: "active", continuations: 0 });
   pending = false;
   await r.session.sendCustomMessage(
     {
@@ -459,27 +463,57 @@ test("a budget crossing before tool execution prevents the requested effect", as
   expect(r.work()).toBe(0);
 });
 
-test("manual input during review supersedes the verdict and takes priority", async () => {
+test("steering takes priority over a pending report and keeps automatic continuation active", async () => {
+  const r = await runtime();
+  let next = "";
+  r.faux.setResponses([
+    async () => {
+      await r.session.steer("also check B");
+      return report("complete", "checked A only");
+    },
+    (ctx) => {
+      next = JSON.stringify(ctx.messages);
+      return answer("checking B");
+    },
+    report("complete", "checked A and B"),
+  ]);
+  await r.prompt("/goal check A");
+  expect(next).toContain("check A");
+  expect(next).toContain("also check B");
+  expect(r.goal()).toMatchObject({
+    status: "complete",
+    note: "checked A and B",
+    continuations: 1,
+  });
+});
+
+test("a follow-up during review supersedes the verdict without pausing the goal", async () => {
   const r = await runtime();
   let next = "";
   r.faux.setResponses([
     report(),
     async () => {
       await r.session.prompt("manual question", {
+        source: "rpc",
         streamingBehavior: "followUp",
       });
       return answer('{"met":true,"reason":"all done"}');
     },
     (ctx) => {
       next = JSON.stringify(ctx.messages);
-      return answer("response");
+      return report("complete", "updated report");
     },
+    answer('{"met":true,"reason":"verified updated report"}'),
   ]);
   await r.prompt("/goal --verify original goal");
-  expect(r.goal()?.status).toBe("paused");
   expect(next).toContain("manual question");
-  expect(next).not.toContain("original goal");
-  expect(r.faux.state.callCount).toBe(3);
+  expect(next).toContain("original goal");
+  expect(r.goal()).toMatchObject({
+    status: "complete",
+    note: "updated report",
+    continuations: 0,
+  });
+  expect(r.faux.state.callCount).toBe(4);
 });
 
 test("successful tool activity cannot bypass the automatic continuation cap", async () => {

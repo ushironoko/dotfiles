@@ -635,8 +635,10 @@ idle, with a concrete outcome and how to check it:
   (for example, after you answer its question). No polling or automatic wakeup.
   This keeps the remaining budgets and continuation count, and starts a fresh
   verification window. `/goal pause` revokes this option even if already paused.
-- Manual input or Esc pauses an active goal. Restart, reload, fork and tree
-  navigation restore an active goal paused and discard agent resume access.
+- Sending a message keeps the goal active. Queued messages take priority over
+  pending completion reports and automatic continuations. Use `/goal pause` or
+  Esc to pause. Restart, reload, fork and tree navigation restore an active
+  goal paused and discard agent resume access.
   These stops, `blocked`, verification failures and limit stops require manual
   `/goal resume`. Background results take precedence over automatic continuations.
   Pausing does not kill already dispatched child jobs or revoke existing permissions.

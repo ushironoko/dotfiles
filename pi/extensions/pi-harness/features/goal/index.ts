@@ -281,11 +281,6 @@ const setupGoal = (
     },
   });
 
-  pi.on("input", (event, ctx) => {
-    if (event.source !== "extension")
-      stop(ctx, "paused", "User input received. Use /goal resume to continue.");
-  });
-
   // Persist only inert markers. A draft can be committed even if Escape cancels
   // its continuation. Project the actual instruction only while this run is live.
   pi.on("context", ({ messages }) => {
