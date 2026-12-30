@@ -4,7 +4,6 @@ const isCodex = (model: ModelLike | undefined): boolean =>
   model?.provider === "openai-codex" && model.api === "openai-codex-responses";
 
 export default function setupFastMode(pi: PiLike): void {
-  // Keep priority opt-in local to this extension runtime, not session history.
   let enabled = false;
   const setEnabled = (ctx: CtxLike, next: boolean): void => {
     enabled = next;
@@ -36,8 +35,13 @@ export default function setupFastMode(pi: PiLike): void {
     },
   });
 
-  pi.on("model_select", ({ model }, ctx) => {
-    if (enabled && !isCodex(model)) setEnabled(ctx, false);
+  pi.on("session_start", (_event, ctx) => {
+    setEnabled(ctx, isCodex(ctx.model));
+  });
+  pi.on("model_select", ({ model, previousModel }, ctx) => {
+    // Preserve /fast off when switching between Codex models.
+    const codex = isCodex(model);
+    if (codex !== isCodex(previousModel)) setEnabled(ctx, codex);
   });
   pi.on("session_shutdown", (_event, ctx) => {
     if (enabled) setEnabled(ctx, false);

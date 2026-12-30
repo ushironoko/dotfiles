@@ -109,7 +109,11 @@ export interface PiEventMap {
   session_before_tree: SessionBeforeTreeEvent;
   session_compact: GenericEvent;
   session_shutdown: GenericEvent;
-  model_select: { type: "model_select"; model: ModelLike };
+  model_select: {
+    type: "model_select";
+    model: ModelLike;
+    previousModel: ModelLike | undefined;
+  };
   // The request hook may replace the payload; the response hook only observes.
   before_provider_request: GenericEvent;
   after_provider_response: GenericEvent;

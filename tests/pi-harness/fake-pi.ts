@@ -448,9 +448,10 @@ export const createFakePi = (
       for (const handler of store.session_shutdown) await handler(payload, ctx);
     },
     async emitModelSelect(model) {
+      const previousModel = ctx.model;
       ctx.model = model;
       for (const handler of store.model_select) {
-        await handler({ type: "model_select", model }, ctx);
+        await handler({ type: "model_select", model, previousModel }, ctx);
       }
     },
     async emitBeforeProviderRequest(event) {
