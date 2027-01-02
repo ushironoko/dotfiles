@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import config from "../../dotfiles.config";
 import settings from "../../pi/settings.json";
 import { createSymlinkManager } from "../../src/core/symlink-manager";
@@ -43,12 +44,13 @@ describe("Pi skill installation", () => {
     }
   });
 
-  test.each(["rex", "rex-find-agent"])(
-    "links the shared %s skill directly into Pi's skill directory",
+  test.each(["rex", "rex-coordination"])(
+    "Pi discovers the shared %s skill through its child link",
     async (skill) => {
       const home = await mkdtemp(join(tmpdir(), "pi-rex-skill-"));
       try {
-        const target = join(home, ".pi/agent/skills", skill);
+        const dir = join(home, ".pi/agent/skills");
+        const target = join(dir, skill);
         const manager = createSymlinkManager(createLogger(false, false));
         for (const mapping of config.mappings.filter(
           ({ target }) => target === `~/.pi/agent/skills/${skill}`,
@@ -59,6 +61,12 @@ describe("Pi skill installation", () => {
             target,
           });
         }
+        const { skills, diagnostics } = loadSkillsFromDir({
+          dir,
+          source: "user",
+        });
+        expect(diagnostics).toEqual([]);
+        expect(skills.map(({ name }) => name)).toEqual([skill]);
         expect(await realpath(join(target, "SKILL.md"))).toBe(
           await realpath(
             resolve(ROOT, "claude/.claude/skills", skill, "SKILL.md"),

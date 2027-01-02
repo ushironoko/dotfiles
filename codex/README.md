@@ -22,9 +22,11 @@ deployment with `bun run src/index.ts install -d` before applying it.
 ## Skills and hooks
 
 The managed personal skills are `html-to-svg`, `write-session`,
-`restoring-session` and `rex-find-agent`. The last one shares its definition
-with Claude Code and Pi and locates a remote agent without sending input.
-Other skills installed independently are left alone.
+`restoring-session` and `rex-coordination`. Claude Code, Codex and Pi share
+`rex-coordination` to find a remote agent and check its state without sending
+input. On an explicit send request, it pastes the entire message into the
+verified pane, submits it and checks the result. Independently installed
+skills are left alone.
 
 Bit issues serve only as handoff anchors (`write-session` /
 `restoring-session`). The `bit_command_policy.sh` hook and `harness.rules` keep

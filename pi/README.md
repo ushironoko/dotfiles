@@ -6,19 +6,19 @@ children of `~/.pi/agent` are linked. Local agents, auth and sessions stay in pl
 
 ## Layout
 
-| Repo path                              | Deployed to                                | Mechanism                   |
-| -------------------------------------- | ------------------------------------------ | --------------------------- |
-| `pi/settings.json`                     | `~/.pi/agent/settings.json`                | filtered live settings file |
-| `pi/instructions.md`                   | `~/.pi/agent/AGENTS.md`                    | dotfiles file symlink       |
-| `pi/extensions/pi-harness`             | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink  |
-| `node_modules/@hearthdev/pi`           | `~/.pi/agent/extensions/hearth-tools`      | package directory symlink   |
-| `node_modules/@hearthdev`              | `~/.pi/agent/node_modules/@hearthdev`      | native dependency symlink   |
-| `pi/extensions/codex-web`              | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink  |
-| `pi/themes/transparent-dark.json`      | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink       |
-| `pi/agents`                            | `~/.pi/agent/agents`                       | three selective role links  |
-| `pi/skills`                            | `~/.pi/agent/skills`                       | three selective skill links |
-| `claude/.claude/skills/rex`            | `~/.pi/agent/skills/rex`                   | shared skill child link     |
-| `claude/.claude/skills/rex-find-agent` | `~/.pi/agent/skills/rex-find-agent`        | shared skill child link     |
+| Repo path                                | Deployed to                                | Mechanism                   |
+| ---------------------------------------- | ------------------------------------------ | --------------------------- |
+| `pi/settings.json`                       | `~/.pi/agent/settings.json`                | filtered live settings file |
+| `pi/instructions.md`                     | `~/.pi/agent/AGENTS.md`                    | dotfiles file symlink       |
+| `pi/extensions/pi-harness`               | `~/.pi/agent/extensions/pi-harness`        | dotfiles directory symlink  |
+| `node_modules/@hearthdev/pi`             | `~/.pi/agent/extensions/hearth-tools`      | package directory symlink   |
+| `node_modules/@hearthdev`                | `~/.pi/agent/node_modules/@hearthdev`      | native dependency symlink   |
+| `pi/extensions/codex-web`                | `~/.pi/agent/extensions/codex-web`         | dotfiles directory symlink  |
+| `pi/themes/transparent-dark.json`        | `~/.pi/agent/themes/transparent-dark.json` | dotfiles file symlink       |
+| `pi/agents`                              | `~/.pi/agent/agents`                       | three selective role links  |
+| `pi/skills`                              | `~/.pi/agent/skills`                       | three selective skill links |
+| `claude/.claude/skills/rex`              | `~/.pi/agent/skills/rex`                   | shared skill child link     |
+| `claude/.claude/skills/rex-coordination` | `~/.pi/agent/skills/rex-coordination`      | shared skill child link     |
 
 ## Install
 
@@ -759,9 +759,12 @@ Restart or reload Pi after changing the roster so the tool descriptions refresh.
 
 `write-session` and `restoring-session` use one local bit issue per branch
 for handoffs. `project-memory` handles verified lasting knowledge. `rex` links
-to the shared terminal guide. `/skill:rex-find-agent <host> <agent>` locates an
-existing remote agent and reports its pane and state without sending input.
-Pi excludes the shared personal skills directory.
+to the shared terminal guide. Pi excludes the shared personal skills directory.
+
+`/skill:rex-coordination <host> <agent>` locates an existing remote agent and
+reports its pane and state without sending input. Add an explicit request such
+as `send: <message>` to paste the whole message into the verified idle pane,
+check the draft, press Enter once and verify submission.
 
 ## Automatic compaction
 

@@ -132,7 +132,7 @@ describe("Codex harness deployment", () => {
         expected: [
           "html-to-svg",
           "restoring-session",
-          "rex-find-agent",
+          "rex-coordination",
           "write-session",
         ].sort(),
       },

@@ -31,7 +31,7 @@ const RETIRED_SKILLS = [
 const SHARED_SKILLS = [
   "html-to-svg",
   "restoring-session",
-  "rex-find-agent",
+  "rex-coordination",
   "write-session",
 ];
 

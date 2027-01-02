@@ -18,7 +18,7 @@ const codexHookFiles = [
 const sharedAgentSkills = [
   "html-to-svg",
   "restoring-session",
-  "rex-find-agent",
+  "rex-coordination",
   "write-session",
 ] as const;
 
@@ -206,8 +206,8 @@ export default defineConfig({
       type: "directory",
     },
     {
-      source: "./claude/.claude/skills/rex-find-agent",
-      target: "~/.pi/agent/skills/rex-find-agent",
+      source: "./claude/.claude/skills/rex-coordination",
+      target: "~/.pi/agent/skills/rex-coordination",
       type: "directory",
     },
     {
